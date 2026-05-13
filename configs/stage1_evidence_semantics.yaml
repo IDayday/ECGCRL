@@ -1,0 +1,23 @@
+# Main evidence-semantics setting: same-trajectory future states are lower-bound
+# evidence and cross-trajectory goals are weak negatives.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  gamma: 0.98
+  lower_bound_weight: 1.0
+  upper_anchor_weight: 0.02
+  positive_bce_weight: 0.10
+  weak_neg_weight: 0.10
+  weak_neg_margin: 0.15
+  action_anchor_mode: evidence_weighted
+  action_anchor_coef: 1.0
+calibration:
+  enabled: false
+closure:
+  enabled: false
+train:
+  total_env_steps: 50000
+  output_dir: runs/stage1_evidence_semantics

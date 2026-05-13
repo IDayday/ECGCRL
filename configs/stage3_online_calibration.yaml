@@ -1,0 +1,26 @@
+# Small-budget online calibration. For the point env the start step is lowered;
+# in JaxGCRL-scale experiments use start_step around 100k as in the plan.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  actor_score: policy
+  actor_evidence_guard_weight: 0.25
+  action_anchor_mode: evidence_weighted
+  action_anchor_coef: 1.0
+  calibration_loss_weight: 1.0
+calibration:
+  enabled: true
+  start_step: 10000
+  interval: 2500
+  budget_fraction: 0.02
+  probes_per_interval: 8
+  horizon: 64
+  candidate_batch_size: 512
+closure:
+  enabled: false
+train:
+  total_env_steps: 80000
+  output_dir: runs/stage3_online_calibration

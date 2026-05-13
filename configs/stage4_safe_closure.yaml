@@ -1,0 +1,29 @@
+# Optional final stage: safe one-sided, non-recursive closure.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  actor_score: policy
+  actor_evidence_guard_weight: 0.25
+  action_anchor_mode: evidence_weighted
+  action_anchor_coef: 1.0
+  closure_min_target: 0.10
+calibration:
+  enabled: true
+  start_step: 10000
+  interval: 2500
+  budget_fraction: 0.02
+  probes_per_interval: 8
+  horizon: 64
+closure:
+  enabled: true
+  start_step: 30000
+  interval: 1
+  batch_fraction: 0.25
+  loss_weight: 0.10
+  max_total_gap: 64
+train:
+  total_env_steps: 100000
+  output_dir: runs/stage4_safe_closure

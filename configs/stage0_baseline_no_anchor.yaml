@@ -1,0 +1,21 @@
+# Baseline diagnostic: single-score-like actor pressure and no action anchoring.
+# This is intentionally less safe and should exhibit higher policy/evidence gaps.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  actor_score: evidence
+  action_anchor_coef: 0.0
+  action_anchor_mode: none
+  actor_evidence_guard_weight: 0.0
+  policy_replay_weight: 0.10
+  policy_consistency_weight: 0.0
+calibration:
+  enabled: false
+closure:
+  enabled: false
+train:
+  total_env_steps: 50000
+  output_dir: runs/stage0_baseline_no_anchor

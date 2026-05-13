@@ -1,0 +1,22 @@
+# Evidence/policy split + evidence-weighted action anchoring.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  actor_score: policy
+  policy_replay_weight: 0.25
+  policy_consistency_weight: 0.10
+  actor_evidence_guard_weight: 0.25
+  action_anchor_mode: evidence_weighted
+  action_anchor_coef: 1.0
+  anchor_decay_steps: 250000
+  anchor_min_coef: 0.05
+calibration:
+  enabled: false
+closure:
+  enabled: false
+train:
+  total_env_steps: 50000
+  output_dir: runs/stage2_policy_split_anchor

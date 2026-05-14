@@ -16,6 +16,13 @@ from .losses import actor_loss, evidence_policy_critic_loss
 from .networks import actor_apply, critic_score_dict, init_agent_params
 
 
+def _policy_score_payload(actor_params, critic_params, obs, goal):
+    actions = actor_apply(actor_params, obs, goal)
+    out = critic_score_dict(critic_params, obs, actions, goal)
+    out["actions"] = actions
+    return out
+
+
 class ECGCRLAgent:
     """Evidence-Calibrated Contrastive Goal-Conditioned RL agent.
 
@@ -59,6 +66,9 @@ class ECGCRLAgent:
         self.critic_opt = adam_init(self.params["critic"])
         self.update_step = 0
         self._update_fn = self._make_update_fn()
+        self._actor_apply_fn = jax.jit(actor_apply)
+        self._critic_score_fn = jax.jit(critic_score_dict)
+        self._policy_score_fn = jax.jit(_policy_score_payload)
 
     def _make_update_fn(self):
         algo_cfg = self.algo_cfg
@@ -124,9 +134,9 @@ class ECGCRLAgent:
         noise: float | None = None,
         deterministic: bool = False,
     ) -> np.ndarray:
-        obs_j = jnp.asarray(obs, dtype=jnp.float32)
-        goal_j = jnp.asarray(goal, dtype=jnp.float32)
-        action = np.asarray(jax.device_get(actor_apply(self.params["actor"], obs_j, goal_j)[0]), dtype=np.float32)
+        obs_j = jnp.asarray(obs, dtype=jnp.float32)[None, :]
+        goal_j = jnp.asarray(goal, dtype=jnp.float32)[None, :]
+        action = np.asarray(jax.device_get(self._actor_apply_fn(self.params["actor"], obs_j, goal_j)[0]), dtype=np.float32)
         if noise is None:
             noise = self.algo_cfg.eval_noise if deterministic else self.algo_cfg.exploration_noise
         if not deterministic and noise > 0:
@@ -155,16 +165,15 @@ class ECGCRLAgent:
         obs_j = jnp.asarray(obs, dtype=jnp.float32)
         action_j = jnp.asarray(action, dtype=jnp.float32)
         goal_j = jnp.asarray(goal, dtype=jnp.float32)
-        out = critic_score_dict(self.params["critic"], obs_j, action_j, goal_j)
+        out = self._critic_score_fn(self.params["critic"], obs_j, action_j, goal_j)
         return {k: np.asarray(jax.device_get(v)) for k, v in out.items() if k.endswith("min") or k.endswith("mean") or k.endswith("std")}
 
     def score_current_policy(self, obs: np.ndarray, goal: np.ndarray) -> Dict[str, np.ndarray]:
         obs_j = jnp.asarray(obs, dtype=jnp.float32)
         goal_j = jnp.asarray(goal, dtype=jnp.float32)
-        action = actor_apply(self.params["actor"], obs_j, goal_j)
-        out = critic_score_dict(self.params["critic"], obs_j, action, goal_j)
+        out = self._policy_score_fn(self.params["actor"], self.params["critic"], obs_j, goal_j)
         result = {k: np.asarray(jax.device_get(v)) for k, v in out.items() if k.endswith("min") or k.endswith("mean") or k.endswith("std")}
-        result["actions"] = np.asarray(jax.device_get(action))
+        result["actions"] = np.asarray(jax.device_get(out["actions"]))
         return result
 
     def save(self, path: str | Path) -> None:

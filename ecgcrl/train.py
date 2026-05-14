@@ -9,9 +9,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
+import socket
+import time
 from typing import Any, Dict
 
+import jax
 import numpy as np
 import yaml
 
@@ -74,7 +78,7 @@ def csv_append(path: Path, row: Dict[str, Any]) -> None:
             writer.writerow({k: row.get(k, "") for k in fieldnames})
 
 
-def make_agent_and_buffers(cfg: ExperimentConfig) -> tuple[Any, Any, Any, Any, ECGCRLAgent, TrajectoryReplayBuffer, CalibrationBuffer]:
+def make_agent_and_buffers(cfg: ExperimentConfig) -> tuple[Any, Any, Any, ECGCRLAgent, TrajectoryReplayBuffer, CalibrationBuffer]:
     env = make_env(cfg.env, seed=cfg.train.seed)
     eval_env = make_env(cfg.env, seed=cfg.train.seed + 10_000)
     cal_env = make_env(cfg.env, seed=cfg.train.seed + 20_000)
@@ -93,19 +97,68 @@ def make_agent_and_buffers(cfg: ExperimentConfig) -> tuple[Any, Any, Any, Any, E
     return env, eval_env, cal_env, agent, replay, cal_buffer
 
 
-def train(cfg: ExperimentConfig) -> Path:
+def summary_row_from_latest(
+    latest_row: Dict[str, Any],
+    *,
+    cfg: ExperimentConfig,
+    config_path: str | None,
+    out_dir: Path,
+    elapsed_sec: float,
+    best_eval_success_rate: float,
+    best_eval_final_distance: float,
+    best_eval_step: int,
+    calibration_env_steps: int,
+    replay: TrajectoryReplayBuffer,
+    agent: ECGCRLAgent,
+) -> Dict[str, Any]:
+    devices = jax.devices()
+    summary = {
+        "config_path": config_path or "",
+        "config_name": Path(config_path).stem if config_path else "",
+        "output_dir": str(out_dir),
+        "seed": cfg.train.seed,
+        "total_env_steps": cfg.train.total_env_steps,
+        "completed_env_steps": latest_row.get("env_step", 0),
+        "update_steps": agent.update_step,
+        "episodes": replay.num_episodes,
+        "replay_size": replay.num_transitions,
+        "calibration_env_steps": calibration_env_steps,
+        "elapsed_sec": elapsed_sec,
+        "env_steps_per_sec": latest_row.get("time/env_steps_per_sec", 0.0),
+        "updates_per_sec": latest_row.get("time/updates_per_sec", 0.0),
+        "best_eval/success_rate": best_eval_success_rate if best_eval_success_rate > -float("inf") else float("nan"),
+        "best_eval/final_distance": best_eval_final_distance if best_eval_step > 0 else float("nan"),
+        "best_eval/step": best_eval_step,
+        "meta/hostname": socket.gethostname(),
+        "meta/pid": os.getpid(),
+        "meta/cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+        "meta/assigned_gpu": os.environ.get("ECGCRL_ASSIGNED_GPU", ""),
+        "meta/device_count": len(devices),
+        "meta/devices": "|".join(str(d) for d in devices),
+    }
+    summary.update(latest_row)
+    return summary
+
+
+def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
     out_dir = Path(cfg.train.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     save_config(cfg, out_dir / "config.resolved.yaml")
     env, eval_env, cal_env, agent, replay, cal_buffer = make_agent_and_buffers(cfg)
     rng = np.random.default_rng(cfg.train.seed)
+    start_time = time.perf_counter()
 
     obs, goal = env.reset()
     episode = EpisodeBuilder()
     last_update_metrics: Dict[str, float] = {}
+    latest_row: Dict[str, Any] = {}
     calibration_env_steps = 0
     max_calibration_steps = int(cfg.train.total_env_steps * cfg.calibration.budget_fraction)
     csv_path = out_dir / "metrics.csv"
+    summary_path = out_dir / "summary.csv"
+    best_eval_success_rate = -float("inf")
+    best_eval_final_distance = float("inf")
+    best_eval_step = 0
 
     for env_step in range(1, cfg.train.total_env_steps + 1):
         use_random = env_step <= cfg.train.start_training_steps or replay.num_transitions < cfg.train.min_replay_size
@@ -150,18 +203,47 @@ def train(cfg: ExperimentConfig) -> Path:
         should_log = env_step % cfg.train.log_interval == 0
         should_eval = env_step % cfg.train.eval_interval == 0 or env_step == cfg.train.total_env_steps
         if should_log or should_eval:
+            elapsed_sec = time.perf_counter() - start_time
             row: Dict[str, Any] = {
                 "env_step": env_step,
                 "replay_size": replay.num_transitions,
                 "episodes": replay.num_episodes,
                 "calibration_env_steps": calibration_env_steps,
+                "seed": cfg.train.seed,
+                "time/elapsed_sec": elapsed_sec,
+                "time/env_steps_per_sec": env_step / max(elapsed_sec, 1e-6),
+                "time/updates_per_sec": agent.update_step / max(elapsed_sec, 1e-6),
+                "meta/cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+                "meta/assigned_gpu": os.environ.get("ECGCRL_ASSIGNED_GPU", ""),
             }
             row.update(last_update_metrics)
             row.update(cal_metrics)
-            row.update(replay_score_diagnostics(agent, replay, batch_size=min(512, max(1, replay.num_transitions))) if replay.num_transitions > 0 else {})
+            row.update(
+                replay_score_diagnostics(
+                    agent,
+                    replay,
+                    batch_size=min(cfg.train.diagnostic_batch_size, max(1, replay.num_transitions)),
+                )
+                if replay.num_transitions > 0
+                else {}
+            )
             if should_eval:
-                row.update(evaluate_policy(eval_env, agent, cfg.train.eval_episodes, cfg.env.max_episode_steps))
+                eval_metrics = evaluate_policy(eval_env, agent, cfg.train.eval_episodes, cfg.env.max_episode_steps)
+                row.update(eval_metrics)
+                eval_success = float(eval_metrics.get("eval/success_rate", float("nan")))
+                eval_distance = float(eval_metrics.get("eval/final_distance", float("nan")))
+                if np.isfinite(eval_success) and (
+                    eval_success > best_eval_success_rate
+                    or (eval_success == best_eval_success_rate and eval_distance < best_eval_final_distance)
+                ):
+                    best_eval_success_rate = eval_success
+                    best_eval_final_distance = eval_distance
+                    best_eval_step = env_step
                 agent.save(out_dir / "checkpoint_latest.pkl")
+            row["best_eval/success_rate"] = best_eval_success_rate if best_eval_success_rate > -float("inf") else float("nan")
+            row["best_eval/final_distance"] = best_eval_final_distance if best_eval_step > 0 else float("nan")
+            row["best_eval/step"] = best_eval_step
+            latest_row = row
             if cfg.train.csv_log:
                 csv_append(csv_path, row)
             compact = {k: row[k] for k in row if k in {"env_step", "eval/success_rate", "eval/final_distance", "critic_loss", "actor_loss", "diag/high_policy_low_evidence_rate", "calibration/success_rate"}}
@@ -177,6 +259,21 @@ def train(cfg: ExperimentConfig) -> Path:
     except Exception:
         pass
     agent.save(out_dir / "checkpoint_final.pkl")
+    final_elapsed_sec = time.perf_counter() - start_time
+    summary_row = summary_row_from_latest(
+        latest_row,
+        cfg=cfg,
+        config_path=config_path,
+        out_dir=out_dir,
+        elapsed_sec=final_elapsed_sec,
+        best_eval_success_rate=best_eval_success_rate,
+        best_eval_final_distance=best_eval_final_distance,
+        best_eval_step=best_eval_step,
+        calibration_env_steps=calibration_env_steps,
+        replay=replay,
+        agent=agent,
+    )
+    csv_append(summary_path, summary_row)
     return out_dir
 
 
@@ -187,7 +284,7 @@ def main() -> None:
     args = parser.parse_args()
     overrides = parse_overrides(args.set)
     cfg = load_config(args.config, overrides=overrides)
-    train(cfg)
+    train(cfg, config_path=args.config)
 
 
 if __name__ == "__main__":

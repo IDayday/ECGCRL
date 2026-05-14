@@ -125,6 +125,7 @@ class TrainConfig:
     save_interval: int = 25_000
     output_dir: str = "runs/ecgcrl_point"
     csv_log: bool = True
+    diagnostic_batch_size: int = 512
 
 
 @dataclass

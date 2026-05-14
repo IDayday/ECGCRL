@@ -66,8 +66,13 @@ class TrajectoryReplayBuffer:
         self.capacity = int(capacity)
         self.goal_dim = int(goal_dim)
         self.episodes: List[Episode] = []
+        self.episode_lengths: list[int] = []
+        self.episode_ids: list[int] = []
         self.size = 0
         self.rng = np.random.default_rng(seed)
+        self._next_episode_id = 0
+        self.goal_pool = np.zeros((0, self.goal_dim), dtype=np.float32)
+        self.goal_pool_episode_ids = np.zeros((0,), dtype=np.int32)
 
     def achieved_goal(self, obs: np.ndarray) -> np.ndarray:
         return np.asarray(obs[..., : self.goal_dim], dtype=np.float32)
@@ -76,10 +81,29 @@ class TrajectoryReplayBuffer:
         if len(episode) == 0:
             return
         self.episodes.append(episode)
-        self.size += len(episode)
+        episode_len = len(episode)
+        episode_id = self._next_episode_id
+        self._next_episode_id += 1
+        self.episode_lengths.append(episode_len)
+        self.episode_ids.append(episode_id)
+        self.size += episode_len
+        achieved_goals = self.achieved_goal(episode.next_obs)
+        self.goal_pool = np.concatenate([self.goal_pool, achieved_goals], axis=0)
+        self.goal_pool_episode_ids = np.concatenate(
+            [
+                self.goal_pool_episode_ids,
+                np.full((episode_len,), episode_id, dtype=np.int32),
+            ],
+            axis=0,
+        )
         while self.size > self.capacity and self.episodes:
             removed = self.episodes.pop(0)
-            self.size -= len(removed)
+            removed_len = len(removed)
+            self.episode_lengths.pop(0)
+            self.episode_ids.pop(0)
+            self.size -= removed_len
+            self.goal_pool = self.goal_pool[removed_len:]
+            self.goal_pool_episode_ids = self.goal_pool_episode_ids[removed_len:]
 
     @property
     def num_episodes(self) -> int:
@@ -92,67 +116,90 @@ class TrajectoryReplayBuffer:
     def can_sample(self, batch_size: int) -> bool:
         return self.size >= batch_size and self.num_episodes > 0
 
-    def _sample_episode(self, min_len: int = 1) -> Episode:
-        valid = [ep for ep in self.episodes if len(ep) >= min_len]
-        if not valid:
-            raise ValueError(f"No episode with min_len={min_len}")
-        return valid[int(self.rng.integers(0, len(valid)))]
+    def _eligible_episode_indices(self, min_len: int = 1) -> np.ndarray:
+        if not self.episode_lengths:
+            return np.zeros((0,), dtype=np.int32)
+        lengths = np.asarray(self.episode_lengths, dtype=np.int32)
+        return np.nonzero(lengths >= int(min_len))[0].astype(np.int32)
 
-    def _sample_negative_goal(self, avoid_ep: Episode | None = None) -> np.ndarray:
-        # Prefer cross-trajectory negatives; fall back to any achieved goal.
-        if self.num_episodes > 1 and avoid_ep is not None:
-            candidates = [ep for ep in self.episodes if ep is not avoid_ep and len(ep) > 0]
-            ep = candidates[int(self.rng.integers(0, len(candidates)))]
-        else:
-            ep = self._sample_episode(min_len=1)
-        idx = int(self.rng.integers(0, len(ep)))
-        return self.achieved_goal(ep.next_obs[idx])
+    def _sample_episode_indices(self, batch_size: int, min_len: int = 1) -> np.ndarray:
+        eligible = self._eligible_episode_indices(min_len=min_len)
+        if eligible.size == 0:
+            raise ValueError(f"No episode with min_len={min_len}")
+        choices = self.rng.integers(0, eligible.size, size=batch_size)
+        return eligible[choices]
+
+    def _sample_negative_goals(self, avoid_episode_id: int, batch_size: int) -> np.ndarray:
+        if self.goal_pool.shape[0] == 0:
+            raise ValueError("Replay buffer does not contain achieved goals")
+        idxs = self.rng.integers(0, self.goal_pool.shape[0], size=batch_size)
+        if self.num_episodes > 1:
+            same_episode = self.goal_pool_episode_ids[idxs] == avoid_episode_id
+            while np.any(same_episode):
+                idxs[same_episode] = self.rng.integers(0, self.goal_pool.shape[0], size=int(np.sum(same_episode)))
+                same_episode = self.goal_pool_episode_ids[idxs] == avoid_episode_id
+        return self.goal_pool[idxs]
 
     def sample(self, batch_size: int, max_future_gap: Optional[int] = None) -> Dict[str, np.ndarray]:
         if not self.can_sample(batch_size):
             raise ValueError("Replay buffer does not have enough transitions")
-        obs, actions, future_goals, original_goals, neg_goals = [], [], [], [], []
-        gaps, dones, successes = [], [], []
-        for _ in range(batch_size):
-            ep = self._sample_episode(min_len=1)
-            t = int(self.rng.integers(0, len(ep)))
-            max_h = len(ep) - t
+        obs = np.empty((batch_size, self.episodes[0].obs.shape[-1]), dtype=np.float32)
+        actions = np.empty((batch_size, self.episodes[0].actions.shape[-1]), dtype=np.float32)
+        future_goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        original_goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        neg_goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        gaps = np.empty((batch_size,), dtype=np.float32)
+        dones = np.empty((batch_size,), dtype=np.float32)
+        successes = np.empty((batch_size,), dtype=np.float32)
+        ep_indices = self._sample_episode_indices(batch_size, min_len=1)
+        for ep_idx in np.unique(ep_indices):
+            mask = ep_indices == ep_idx
+            sample_idx = np.nonzero(mask)[0]
+            ep = self.episodes[int(ep_idx)]
+            ep_len = len(ep)
+            t = self.rng.integers(0, ep_len, size=sample_idx.size)
+            max_h = ep_len - t
             if max_future_gap is not None:
-                max_h = min(max_h, int(max_future_gap))
-            h = int(self.rng.integers(1, max_h + 1))
+                max_h = np.minimum(max_h, int(max_future_gap))
+            h = (self.rng.random(sample_idx.size) * max_h).astype(np.int32) + 1
             future_idx = t + h - 1
-            obs.append(ep.obs[t])
-            actions.append(ep.actions[t])
-            future_goals.append(self.achieved_goal(ep.next_obs[future_idx]))
-            original_goals.append(ep.desired_goals[t])
-            neg_goals.append(self._sample_negative_goal(avoid_ep=ep))
-            gaps.append(h)
-            dones.append(ep.dones[t])
-            successes.append(ep.successes[future_idx])
+            obs[sample_idx] = ep.obs[t]
+            actions[sample_idx] = ep.actions[t]
+            future_goals[sample_idx] = self.achieved_goal(ep.next_obs[future_idx])
+            original_goals[sample_idx] = ep.desired_goals[t]
+            neg_goals[sample_idx] = self._sample_negative_goals(self.episode_ids[int(ep_idx)], sample_idx.size)
+            gaps[sample_idx] = h.astype(np.float32)
+            dones[sample_idx] = ep.dones[t]
+            successes[sample_idx] = ep.successes[future_idx]
         return {
-            "obs": np.asarray(obs, dtype=np.float32),
-            "actions": np.asarray(actions, dtype=np.float32),
-            "future_goals": np.asarray(future_goals, dtype=np.float32),
-            "original_goals": np.asarray(original_goals, dtype=np.float32),
-            "neg_goals": np.asarray(neg_goals, dtype=np.float32),
-            "future_gaps": np.asarray(gaps, dtype=np.float32),
-            "dones": np.asarray(dones, dtype=np.float32),
-            "future_successes": np.asarray(successes, dtype=np.float32),
+            "obs": obs,
+            "actions": actions,
+            "future_goals": future_goals,
+            "original_goals": original_goals,
+            "neg_goals": neg_goals,
+            "future_gaps": gaps,
+            "dones": dones,
+            "future_successes": successes,
         }
 
     def sample_calibration_candidates(self, batch_size: int) -> Dict[str, np.ndarray]:
         """Sample replay starts paired with weakly supported candidate goals."""
-        obs, actions, goals = [], [], []
-        for _ in range(batch_size):
-            ep = self._sample_episode(min_len=1)
-            t = int(self.rng.integers(0, len(ep)))
-            obs.append(ep.obs[t])
-            actions.append(ep.actions[t])
-            goals.append(self._sample_negative_goal(avoid_ep=ep))
+        obs = np.empty((batch_size, self.episodes[0].obs.shape[-1]), dtype=np.float32)
+        actions = np.empty((batch_size, self.episodes[0].actions.shape[-1]), dtype=np.float32)
+        goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        ep_indices = self._sample_episode_indices(batch_size, min_len=1)
+        for ep_idx in np.unique(ep_indices):
+            mask = ep_indices == ep_idx
+            sample_idx = np.nonzero(mask)[0]
+            ep = self.episodes[int(ep_idx)]
+            t = self.rng.integers(0, len(ep), size=sample_idx.size)
+            obs[sample_idx] = ep.obs[t]
+            actions[sample_idx] = ep.actions[t]
+            goals[sample_idx] = self._sample_negative_goals(self.episode_ids[int(ep_idx)], sample_idx.size)
         return {
-            "obs": np.asarray(obs, dtype=np.float32),
-            "actions": np.asarray(actions, dtype=np.float32),
-            "goals": np.asarray(goals, dtype=np.float32),
+            "obs": obs,
+            "actions": actions,
+            "goals": goals,
         }
 
     def sample_closure(self, batch_size: int, max_total_gap: int | None = None) -> Dict[str, np.ndarray]:
@@ -162,38 +209,46 @@ class TrajectoryReplayBuffer:
         critic's own recursive prediction. This preserves the document's safety
         rule: closure is one-sided and non-recursive.
         """
-        valid = [ep for ep in self.episodes if len(ep) >= 3]
-        if not valid:
+        valid_indices = self._eligible_episode_indices(min_len=3)
+        if valid_indices.size == 0:
             return self.sample(batch_size)
-        obs, actions, witness_goals, target_goals = [], [], [], []
-        gap1s, gap2s, total_gaps = [], [], []
-        for _ in range(batch_size):
-            ep = valid[int(self.rng.integers(0, len(valid)))]
+        obs = np.empty((batch_size, self.episodes[0].obs.shape[-1]), dtype=np.float32)
+        actions = np.empty((batch_size, self.episodes[0].actions.shape[-1]), dtype=np.float32)
+        witness_goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        target_goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        gap1s = np.empty((batch_size,), dtype=np.float32)
+        gap2s = np.empty((batch_size,), dtype=np.float32)
+        total_gaps = np.empty((batch_size,), dtype=np.float32)
+        ep_indices = valid_indices[self.rng.integers(0, valid_indices.size, size=batch_size)]
+        for ep_idx in np.unique(ep_indices):
+            mask = ep_indices == ep_idx
+            sample_idx = np.nonzero(mask)[0]
+            ep = self.episodes[int(ep_idx)]
             T = len(ep)
-            t = int(self.rng.integers(0, T - 2))
+            t = self.rng.integers(0, T - 2, size=sample_idx.size)
             max_total = T - t
             if max_total_gap is not None:
-                max_total = min(max_total, int(max_total_gap))
-            total = int(self.rng.integers(2, max_total + 1))
-            gap1 = int(self.rng.integers(1, total))
+                max_total = np.minimum(max_total, int(max_total_gap))
+            total = (self.rng.random(sample_idx.size) * (max_total - 1)).astype(np.int32) + 2
+            gap1 = (self.rng.random(sample_idx.size) * (total - 1)).astype(np.int32) + 1
             gap2 = total - gap1
             witness_idx = t + gap1 - 1
             target_idx = t + total - 1
-            obs.append(ep.obs[t])
-            actions.append(ep.actions[t])
-            witness_goals.append(self.achieved_goal(ep.next_obs[witness_idx]))
-            target_goals.append(self.achieved_goal(ep.next_obs[target_idx]))
-            gap1s.append(gap1)
-            gap2s.append(gap2)
-            total_gaps.append(total)
+            obs[sample_idx] = ep.obs[t]
+            actions[sample_idx] = ep.actions[t]
+            witness_goals[sample_idx] = self.achieved_goal(ep.next_obs[witness_idx])
+            target_goals[sample_idx] = self.achieved_goal(ep.next_obs[target_idx])
+            gap1s[sample_idx] = gap1.astype(np.float32)
+            gap2s[sample_idx] = gap2.astype(np.float32)
+            total_gaps[sample_idx] = total.astype(np.float32)
         return {
-            "obs": np.asarray(obs, dtype=np.float32),
-            "actions": np.asarray(actions, dtype=np.float32),
-            "witness_goals": np.asarray(witness_goals, dtype=np.float32),
-            "target_goals": np.asarray(target_goals, dtype=np.float32),
-            "gap1": np.asarray(gap1s, dtype=np.float32),
-            "gap2": np.asarray(gap2s, dtype=np.float32),
-            "total_gaps": np.asarray(total_gaps, dtype=np.float32),
+            "obs": obs,
+            "actions": actions,
+            "witness_goals": witness_goals,
+            "target_goals": target_goals,
+            "gap1": gap1s,
+            "gap2": gap2s,
+            "total_gaps": total_gaps,
         }
 
 

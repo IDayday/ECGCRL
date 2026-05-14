@@ -7,7 +7,7 @@ name = "ecgcrl"
 version = "0.1.0"
 description = "Evidence-Calibrated Contrastive Goal-Conditioned Reinforcement Learning"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 dependencies = [
   "jax>=0.4.25",
   "numpy>=1.24",

@@ -10,13 +10,16 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
   "jax>=0.4.25",
+  "brax==0.12.1",
+  "mujoco==3.1.6",
+  "mujoco-mjx==3.1.6",
   "numpy>=1.24",
   "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "matplotlib>=3.7"]
-jaxgcrl = ["jaxgcrl"]
+jaxgcrl = ["jaxgcrl==0.2.8"]
 
 [tool.setuptools.packages.find]
 include = ["ecgcrl*"]

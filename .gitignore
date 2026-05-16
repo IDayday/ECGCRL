@@ -1,4 +1,7 @@
 runs/
+results/
+artifacts/
+.jax_cache/
 __pycache__/
 *.py[cod]
 *.egg-info/

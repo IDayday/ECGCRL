@@ -16,6 +16,7 @@ class Episode:
     desired_goals: np.ndarray  # [T, goal_dim]
     dones: np.ndarray          # [T]
     successes: np.ndarray      # [T]
+    reset_states: np.ndarray | None = None  # optional simulator reset snapshots [T, reset_dim]
 
     def __len__(self) -> int:
         return int(self.actions.shape[0])
@@ -31,18 +32,35 @@ class EpisodeBuilder:
         self.desired_goals: list[np.ndarray] = []
         self.dones: list[float] = []
         self.successes: list[float] = []
+        self.reset_states: list[np.ndarray] = []
 
-    def add(self, obs: np.ndarray, action: np.ndarray, next_obs: np.ndarray, goal: np.ndarray, done: bool, success: bool) -> None:
+    def add(
+        self,
+        obs: np.ndarray,
+        action: np.ndarray,
+        next_obs: np.ndarray,
+        goal: np.ndarray,
+        done: bool,
+        success: bool,
+        reset_state: np.ndarray | None = None,
+    ) -> None:
         self.obs.append(np.asarray(obs, dtype=np.float32))
         self.actions.append(np.asarray(action, dtype=np.float32))
         self.next_obs.append(np.asarray(next_obs, dtype=np.float32))
         self.desired_goals.append(np.asarray(goal, dtype=np.float32))
         self.dones.append(float(done))
         self.successes.append(float(success))
+        if reset_state is not None:
+            self.reset_states.append(np.asarray(reset_state, dtype=np.float32))
 
     def build(self) -> Episode:
         if not self.actions:
             raise ValueError("Cannot build an empty episode")
+        reset_states = None
+        if self.reset_states:
+            if len(self.reset_states) != len(self.actions):
+                raise ValueError("reset_state must be provided for every transition or none of them")
+            reset_states = np.stack(self.reset_states, axis=0)
         return Episode(
             obs=np.stack(self.obs, axis=0),
             actions=np.stack(self.actions, axis=0),
@@ -50,6 +68,7 @@ class EpisodeBuilder:
             desired_goals=np.stack(self.desired_goals, axis=0),
             dones=np.asarray(self.dones, dtype=np.float32),
             successes=np.asarray(self.successes, dtype=np.float32),
+            reset_states=reset_states,
         )
 
 
@@ -62,9 +81,14 @@ class TrajectoryReplayBuffer:
     when the transition budget is exceeded.
     """
 
-    def __init__(self, capacity: int, goal_dim: int, seed: int = 0) -> None:
+    def __init__(self, capacity: int, goal_dim: int, seed: int = 0, goal_indices: np.ndarray | list[int] | None = None) -> None:
         self.capacity = int(capacity)
         self.goal_dim = int(goal_dim)
+        if goal_indices is None:
+            self.goal_indices = np.arange(self.goal_dim, dtype=np.int32)
+        else:
+            self.goal_indices = np.asarray(goal_indices, dtype=np.int32)
+            self.goal_dim = int(self.goal_indices.shape[0])
         self.episodes: List[Episode] = []
         self.episode_lengths: list[int] = []
         self.episode_ids: list[int] = []
@@ -75,27 +99,30 @@ class TrajectoryReplayBuffer:
         self.goal_pool_episode_ids = np.zeros((0,), dtype=np.int32)
 
     def achieved_goal(self, obs: np.ndarray) -> np.ndarray:
-        return np.asarray(obs[..., : self.goal_dim], dtype=np.float32)
+        return np.asarray(obs[..., self.goal_indices], dtype=np.float32)
 
     def add_episode(self, episode: Episode) -> None:
-        if len(episode) == 0:
+        self.add_episodes([episode])
+
+    def add_episodes(self, episodes: list[Episode]) -> None:
+        episodes = [episode for episode in episodes if len(episode) > 0]
+        if not episodes:
             return
-        self.episodes.append(episode)
-        episode_len = len(episode)
-        episode_id = self._next_episode_id
-        self._next_episode_id += 1
-        self.episode_lengths.append(episode_len)
-        self.episode_ids.append(episode_id)
-        self.size += episode_len
-        achieved_goals = self.achieved_goal(episode.next_obs)
-        self.goal_pool = np.concatenate([self.goal_pool, achieved_goals], axis=0)
-        self.goal_pool_episode_ids = np.concatenate(
-            [
-                self.goal_pool_episode_ids,
-                np.full((episode_len,), episode_id, dtype=np.int32),
-            ],
-            axis=0,
-        )
+        episode_lengths = [len(episode) for episode in episodes]
+        episode_ids = list(range(self._next_episode_id, self._next_episode_id + len(episodes)))
+        self._next_episode_id += len(episodes)
+        self.episodes.extend(episodes)
+        self.episode_lengths.extend(episode_lengths)
+        self.episode_ids.extend(episode_ids)
+        self.size += int(sum(episode_lengths))
+
+        achieved_pieces = [self.achieved_goal(episode.next_obs) for episode in episodes]
+        id_pieces = [
+            np.full((episode_len,), episode_id, dtype=np.int32)
+            for episode_len, episode_id in zip(episode_lengths, episode_ids)
+        ]
+        self.goal_pool = np.concatenate([self.goal_pool, *achieved_pieces], axis=0)
+        self.goal_pool_episode_ids = np.concatenate([self.goal_pool_episode_ids, *id_pieces], axis=0)
         while self.size > self.capacity and self.episodes:
             removed = self.episodes.pop(0)
             removed_len = len(removed)
@@ -151,6 +178,9 @@ class TrajectoryReplayBuffer:
         gaps = np.empty((batch_size,), dtype=np.float32)
         dones = np.empty((batch_size,), dtype=np.float32)
         successes = np.empty((batch_size,), dtype=np.float32)
+        reset_states = None
+        if self.episodes[0].reset_states is not None:
+            reset_states = np.empty((batch_size, self.episodes[0].reset_states.shape[-1]), dtype=np.float32)
         ep_indices = self._sample_episode_indices(batch_size, min_len=1)
         for ep_idx in np.unique(ep_indices):
             mask = ep_indices == ep_idx
@@ -171,7 +201,9 @@ class TrajectoryReplayBuffer:
             gaps[sample_idx] = h.astype(np.float32)
             dones[sample_idx] = ep.dones[t]
             successes[sample_idx] = ep.successes[future_idx]
-        return {
+            if reset_states is not None and ep.reset_states is not None:
+                reset_states[sample_idx] = ep.reset_states[t]
+        batch = {
             "obs": obs,
             "actions": actions,
             "future_goals": future_goals,
@@ -181,12 +213,18 @@ class TrajectoryReplayBuffer:
             "dones": dones,
             "future_successes": successes,
         }
+        if reset_states is not None:
+            batch["reset_states"] = reset_states
+        return batch
 
     def sample_calibration_candidates(self, batch_size: int) -> Dict[str, np.ndarray]:
         """Sample replay starts paired with weakly supported candidate goals."""
         obs = np.empty((batch_size, self.episodes[0].obs.shape[-1]), dtype=np.float32)
         actions = np.empty((batch_size, self.episodes[0].actions.shape[-1]), dtype=np.float32)
         goals = np.empty((batch_size, self.goal_dim), dtype=np.float32)
+        reset_states = None
+        if self.episodes[0].reset_states is not None:
+            reset_states = np.empty((batch_size, self.episodes[0].reset_states.shape[-1]), dtype=np.float32)
         ep_indices = self._sample_episode_indices(batch_size, min_len=1)
         for ep_idx in np.unique(ep_indices):
             mask = ep_indices == ep_idx
@@ -196,11 +234,16 @@ class TrajectoryReplayBuffer:
             obs[sample_idx] = ep.obs[t]
             actions[sample_idx] = ep.actions[t]
             goals[sample_idx] = self._sample_negative_goals(self.episode_ids[int(ep_idx)], sample_idx.size)
-        return {
+            if reset_states is not None and ep.reset_states is not None:
+                reset_states[sample_idx] = ep.reset_states[t]
+        batch = {
             "obs": obs,
             "actions": actions,
             "goals": goals,
         }
+        if reset_states is not None:
+            batch["reset_states"] = reset_states
+        return batch
 
     def sample_closure(self, batch_size: int, max_total_gap: int | None = None) -> Dict[str, np.ndarray]:
         """Sample same-trajectory two-segment witnesses for non-recursive closure.
@@ -263,7 +306,17 @@ class CalibrationBuffer:
     def __len__(self) -> int:
         return len(self.data)
 
-    def add(self, obs: np.ndarray, goal: np.ndarray, action: np.ndarray, success: bool, steps: int, score_before: float | None = None) -> None:
+    def add(
+        self,
+        obs: np.ndarray,
+        goal: np.ndarray,
+        action: np.ndarray,
+        success: bool,
+        steps: int,
+        score_before: float | None = None,
+        success_bonus: float = 1.0,
+        failure_penalty: float = 1.0,
+    ) -> None:
         item = {
             "obs": np.asarray(obs, dtype=np.float32),
             "goal": np.asarray(goal, dtype=np.float32),
@@ -271,6 +324,8 @@ class CalibrationBuffer:
             "success": np.float32(1.0 if success else 0.0),
             "steps": np.float32(steps),
             "score_before": np.float32(score_before if score_before is not None else np.nan),
+            "success_bonus": np.float32(success_bonus),
+            "failure_penalty": np.float32(failure_penalty),
         }
         self.data.append(item)
         if len(self.data) > self.max_size:
@@ -292,4 +347,6 @@ class CalibrationBuffer:
             "successes": np.asarray([x["success"] for x in items], dtype=np.float32),
             "steps": np.asarray([x["steps"] for x in items], dtype=np.float32),
             "score_before": np.asarray([x["score_before"] for x in items], dtype=np.float32),
+            "success_bonus": np.asarray([x["success_bonus"] for x in items], dtype=np.float32),
+            "failure_penalty": np.asarray([x["failure_penalty"] for x in items], dtype=np.float32),
         }

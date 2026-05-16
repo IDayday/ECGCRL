@@ -1,21 +1,31 @@
-# Baseline diagnostic: single-score-like actor pressure and no action anchoring.
-# This is intentionally less safe and should exhibit higher policy/evidence gaps.
+# Pure CRL default baseline for the formal ablation matrix.
 env:
   name: point_reach
   max_episode_steps: 64
 network:
   hidden_dims: [128, 128]
 algo:
-  actor_score: evidence
-  action_anchor_coef: 0.0
-  action_anchor_mode: none
-  actor_evidence_guard_weight: 0.0
-  policy_replay_weight: 0.10
+  evidence_lower_bound_loss: false
+  weak_neg_weight: 0.0
+  weak_negative_weight: 0.0
+  future_positive_weighting: none
+  upper_anchor_weight: 0.0
+  positive_bce_weight: 0.0
+  use_policy_score_head: false
+  policy_uses_evidence_score: true
+  policy_uses_policy_score: false
+  score_gap_penalty_weight: 0.0
+  policy_replay_weight: 0.0
+  policy_weak_neg_weight: 0.0
   policy_consistency_weight: 0.0
+  calibration_loss_weight: 0.0
+  action_anchor_weight: 0.0
+  action_anchor_mode: none
 calibration:
-  enabled: false
+  enable_online_calibration: false
 closure:
   enabled: false
 train:
+  method_name: CRL_default
   total_env_steps: 50000
   output_dir: runs/stage0_baseline_no_anchor

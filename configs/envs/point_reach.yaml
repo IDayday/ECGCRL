@@ -1,0 +1,14 @@
+env:
+  name: point_reach
+  backend: auto
+  episode_length: 64
+  eval_episodes: 20
+  success_threshold: 0.08
+  distance_metric: euclidean
+  num_envs: 1
+  parallel_envs: 1
+  action_repeat: 1
+  seed_offset_eval: 10000
+  seed_offset_calibration: 20000
+  normalize_obs: false
+  clip_actions: true

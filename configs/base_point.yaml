@@ -11,27 +11,33 @@ optim:
   critic_lr: 0.0003
 algo:
   gamma: 0.98
-  weak_neg_weight: 0.10
+  evidence_lower_bound_loss: true
+  weak_negative_weight: 0.10
   weak_neg_margin: 0.15
+  future_positive_weighting: gamma_h
+  lower_bound_margin: 0.0
   lower_bound_weight: 1.0
   upper_anchor_weight: 0.02
   positive_bce_weight: 0.10
+  use_policy_score_head: true
   policy_replay_weight: 0.25
   policy_weak_neg_weight: 0.05
   policy_consistency_weight: 0.10
-  actor_score: policy
-  actor_evidence_guard_weight: 0.25
-  action_anchor_coef: 1.0
+  policy_uses_evidence_score: false
+  policy_uses_policy_score: true
+  score_gap_penalty_weight: 0.25
+  action_anchor_weight: 1.0
   action_anchor_mode: evidence_weighted
-  anchor_decay_steps: 250000
+  action_anchor_decay_steps: 250000
   anchor_min_coef: 0.05
   exploration_noise: 0.20
 calibration:
-  enabled: false
+  enable_online_calibration: false
 closure:
   enabled: false
 train:
   seed: 0
+  method_name: CRL
   total_env_steps: 50000
   start_training_steps: 2000
   update_after: 1000

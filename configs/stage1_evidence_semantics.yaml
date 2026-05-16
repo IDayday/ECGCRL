@@ -1,5 +1,4 @@
-# Main evidence-semantics setting: same-trajectory future states are lower-bound
-# evidence and cross-trajectory goals are weak negatives.
+# E1: evidence semantics only, with no policy split, anchoring, or calibration.
 env:
   name: point_reach
   max_episode_steps: 64
@@ -7,17 +6,29 @@ network:
   hidden_dims: [128, 128]
 algo:
   gamma: 0.98
+  evidence_lower_bound_loss: true
   lower_bound_weight: 1.0
-  upper_anchor_weight: 0.02
-  positive_bce_weight: 0.10
+  upper_anchor_weight: 0.0
+  positive_bce_weight: 0.0
   weak_neg_weight: 0.10
+  weak_negative_weight: 0.10
   weak_neg_margin: 0.15
-  action_anchor_mode: evidence_weighted
-  action_anchor_coef: 1.0
+  future_positive_weighting: gamma_h
+  use_policy_score_head: false
+  policy_uses_evidence_score: true
+  policy_uses_policy_score: false
+  score_gap_penalty_weight: 0.0
+  policy_replay_weight: 0.0
+  policy_weak_neg_weight: 0.0
+  policy_consistency_weight: 0.0
+  calibration_loss_weight: 0.0
+  action_anchor_mode: none
+  action_anchor_weight: 0.0
 calibration:
-  enabled: false
+  enable_online_calibration: false
 closure:
   enabled: false
 train:
+  method_name: E1_evidence_only
   total_env_steps: 50000
   output_dir: runs/stage1_evidence_semantics

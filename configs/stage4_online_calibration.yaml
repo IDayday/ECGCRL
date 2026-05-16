@@ -1,0 +1,42 @@
+# E4: add 2% online calibration on top of the anchored policy split.
+env:
+  name: point_reach
+  max_episode_steps: 64
+network:
+  hidden_dims: [128, 128]
+algo:
+  evidence_lower_bound_loss: true
+  lower_bound_weight: 1.0
+  upper_anchor_weight: 0.0
+  positive_bce_weight: 0.0
+  weak_neg_weight: 0.10
+  weak_negative_weight: 0.10
+  weak_neg_margin: 0.15
+  future_positive_weighting: gamma_h
+  use_policy_score_head: true
+  policy_replay_weight: 0.25
+  policy_weak_neg_weight: 0.05
+  policy_consistency_weight: 0.10
+  calibration_loss_weight: 1.0
+  policy_uses_evidence_score: false
+  policy_uses_policy_score: true
+  score_gap_penalty_weight: 0.25
+  action_anchor_mode: evidence_weighted
+  action_anchor_weight: 1.0
+  action_anchor_decay_steps: 250000
+  anchor_min_coef: 0.05
+calibration:
+  enable_online_calibration: true
+  calibration_start_step: 10000
+  calibration_interval_steps: 2500
+  calibration_budget_ratio: 0.02
+  probes_per_interval: 8
+  calibration_rollout_horizon: 64
+  candidate_batch_size: 512
+  calibration_loss_weight: 1.0
+closure:
+  enabled: false
+train:
+  method_name: E4_calibration
+  total_env_steps: 50000
+  output_dir: runs/stage4_online_calibration

@@ -209,11 +209,12 @@ bash scripts/run_ablation_matrix.sh
 
 | 配置 | 对应阶段 | 目的 |
 |---|---|---|
-| `stage0_baseline_no_anchor.yaml` | B/E 对照 | 检查无锚定、单分数式驱动是否产生高分低证据问题 |
-| `stage1_evidence_semantics.yaml` | E | 验证下界证据 + 弱负样本 |
-| `stage2_policy_split_anchor.yaml` | P/G | 验证 evidence/policy 分离与动作锚定 |
-| `stage3_online_calibration.yaml` | C | 验证 2% 预算校准 |
-| `stage4_safe_closure.yaml` | K | 在前面稳定后打开安全闭包 |
+| `stage0_baseline_no_anchor.yaml` | `CRL_default` | 纯 CRL 默认基线 |
+| `stage1_evidence_semantics.yaml` | `E1_evidence_only` | 只打开证据语义 |
+| `stage2_policy_split_anchor.yaml` | `E2_policy_split` | 只打开 evidence/policy 分离 |
+| `stage3_anchor.yaml` | `E3_anchor` | 在 E2 上加入动作锚定 |
+| `stage4_online_calibration.yaml` | `E4_calibration` | 在 E3 上加入 2% 预算校准 |
+| `stage4_safe_closure.yaml` | `E5_safe_closure` | 在前面稳定后打开安全闭包 |
 
 核心指标在 `metrics.csv`：
 

@@ -1,22 +1,35 @@
-# Evidence/policy split + evidence-weighted action anchoring.
+# E2: add policy/evidence split, but keep anchoring and calibration off.
 env:
   name: point_reach
   max_episode_steps: 64
 network:
   hidden_dims: [128, 128]
 algo:
-  actor_score: policy
+  evidence_lower_bound_loss: true
+  lower_bound_weight: 1.0
+  upper_anchor_weight: 0.0
+  positive_bce_weight: 0.0
+  weak_neg_weight: 0.10
+  weak_negative_weight: 0.10
+  weak_neg_margin: 0.15
+  future_positive_weighting: gamma_h
+  use_policy_score_head: true
   policy_replay_weight: 0.25
+  policy_weak_neg_weight: 0.05
   policy_consistency_weight: 0.10
-  actor_evidence_guard_weight: 0.25
-  action_anchor_mode: evidence_weighted
-  action_anchor_coef: 1.0
-  anchor_decay_steps: 250000
+  calibration_loss_weight: 0.0
+  policy_uses_evidence_score: false
+  policy_uses_policy_score: true
+  score_gap_penalty_weight: 0.25
+  action_anchor_mode: none
+  action_anchor_weight: 0.0
+  action_anchor_decay_steps: 250000
   anchor_min_coef: 0.05
 calibration:
-  enabled: false
+  enable_online_calibration: false
 closure:
   enabled: false
 train:
+  method_name: E2_policy_split
   total_env_steps: 50000
   output_dir: runs/stage2_policy_split_anchor

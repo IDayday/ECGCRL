@@ -1,0 +1,74 @@
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+Users of this version of Gym should be able to simply replace 'import gym' with 'import gymnasium as gym' in the vast majority of cases.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+wandb: Tracking run with wandb version 0.17.9
+wandb: W&B syncing is set to `offline` in this directory.  
+wandb: Run `wandb online` or set WANDB_MODE=online to enable cloud syncing.
+wandb: 
+wandb: Run history:
+wandb:            eval/avg_episode_length ▁▁▁▁▁▁▁▁▁▁
+wandb:                  eval/episode_dist ▅▁▅▄▂▅▄▃█▆
+wandb:  eval/episode_distance_from_origin ▂▁▄▄▃█▆▃▁▄
+wandb:                eval/episode_reward ▅█▅▆▇▅▆▆▁▂
+wandb:               eval/episode_success ▁▁▁▁▁▁▁▁▁▁
+wandb:           eval/episode_success_any ▁▁▁▁▁▁▁▁▁▁
+wandb:          eval/episode_success_easy ▁▁▁▁▁▁▁▁▁▁
+wandb:               eval/epoch_eval_time █▁▁▁▁▁▁▁▁▁
+wandb:                           eval/sps ▁█████████
+wandb:                      eval/walltime ▁▂▃▃▄▅▆▆▇█
+wandb:      training/actor_evidence_score ▁▂▃▃▃▄▄▅▇█
+wandb:                training/actor_loss ▁▄▆▇████▇▆
+wandb:    training/actor_loss_with_anchor ▁▄▆▇████▇▆
+wandb: training/actor_loss_without_anchor ▁▄▆▇████▇▆
+wandb:        training/actor_policy_score ▁▂▃▃▃▄▄▅▇█
+wandb:                training/alph_aloss █▅▄▃▂▂▁▁▁▁
+wandb:       training/buffer_current_size ▁▁▁▁▁▁▁▁▁▁
+wandb:      training/categorical_accuracy ▁▁▁▁▁▁▁▁▁▁
+wandb:               training/critic_loss █▇▆▆▆▆▅▄▃▁
+wandb:                  training/envsteps ▁▂▃▃▄▅▆▆▇█
+wandb:                 training/log_alpha █▇▆▅▅▄▃▂▁▁
+wandb:                training/logits_neg ▁▁▁▁▁▁▁▁▁▁
+wandb:                training/logits_pos ▁▁▁▁▁▁▁▁▁▁
+wandb:                 training/logsumexp ███▇▇▇▇▆▅▁
+wandb:         training/original_crl_loss █▇▆▆▆▆▅▄▃▁
+wandb:            training/sample_entropy ███████▇▃▁
+wandb:                       training/sps ▁█████████
+wandb:         training/total_critic_loss █▇▆▆▆▆▅▄▃▁
+wandb:                  training/walltime ▁▂▃▃▄▅▆▆▇█
+wandb: 
+wandb: Run summary:
+wandb:            eval/avg_episode_length 1000.0
+wandb:                  eval/episode_dist 17514.79297
+wandb:  eval/episode_distance_from_origin 5737.1582
+wandb:                eval/episode_reward -18011.72266
+wandb:               eval/episode_success 0.0
+wandb:           eval/episode_success_any 0.0
+wandb:          eval/episode_success_easy 0.0
+wandb:               eval/epoch_eval_time 3.17059
+wandb:                           eval/sps 5046.38064
+wandb:                      eval/walltime 46.75314
+wandb:      training/actor_evidence_score -1.52581
+wandb:                training/actor_loss 1.5701
+wandb:    training/actor_loss_with_anchor 1.5701
+wandb: training/actor_loss_without_anchor 1.5701
+wandb:        training/actor_policy_score -1.52581
+wandb:                training/alph_aloss 0.02846
+wandb:       training/buffer_current_size 5000.0
+wandb:      training/categorical_accuracy 0.0
+wandb:               training/critic_loss 1.40254
+wandb:                  training/envsteps 4987776.0
+wandb:                 training/log_alpha -4.00858
+wandb:                training/logits_neg 0.0
+wandb:                training/logits_pos 0.0
+wandb:                 training/logsumexp -0.36108
+wandb:         training/original_crl_loss 1.34969
+wandb:            training/sample_entropy -2.46577
+wandb:                       training/sps 12754.06553
+wandb:         training/total_critic_loss 1.40254
+wandb:                  training/walltime 422.04139
+wandb: 
+wandb: You can sync this run to the cloud by running:
+wandb: wandb sync /root/remote/ECGCRL/results/scaled_crl_s09_d16_5M_ablation/ScaledCRL_base_D16_ant_big_maze_seed0_5000000/wandb/offline-run-20260519_103636-d87x6rr8
+wandb: Find logs at: /root/remote/ECGCRL/results/scaled_crl_s09_d16_5M_ablation/ScaledCRL_base_D16_ant_big_maze_seed0_5000000/wandb/offline-run-20260519_103636-d87x6rr8/logs
+wandb: WARNING The new W&B backend becomes opt-out in version 0.18.0; try it out with `wandb.require("core")`! See https://wandb.me/wandb-core for more information.

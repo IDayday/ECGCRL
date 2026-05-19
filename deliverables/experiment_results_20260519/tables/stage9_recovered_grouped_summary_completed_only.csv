@@ -1,0 +1,3 @@
+env,method,num_completed_seeds,final_success_rate_mean,best_success_rate_mean,auc_success_mean,final_time_at_goal_mean,best_time_at_goal_mean,wall_clock_time_mean
+ant_big_maze,ScaledCRL_E1_D16,3,0.0,0.0,0.0,0.0,0.0,563.2219485441843
+ant_big_maze,ScaledCRL_base_D16,3,0.0,0.0,0.0,0.0,0.0,469.03052910168964

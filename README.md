@@ -9,6 +9,18 @@
 
 包内带一个轻量 2D PointReach 环境，便于先跑通算法和诊断指标。正式论文实验建议把 `ecgcrl/losses.py` 中的 loss 接入 JaxGCRL 的 CRL 主干。
 
+## 当前仓库状态
+
+截至 2026-05-19，主要实验已经迁到 Scaled CRL 接入版:
+
+- 新服务器接手步骤: `docs/NEW_SERVER_QUICKSTART.md`
+- 当前实验进度: `docs/CURRENT_EXPERIMENT_STATUS.md`
+- 当前结果交付包: `deliverables/experiment_results_20260519/`
+- Scaled CRL 改造版: `third_party/scaling_crl_ours/`
+- 矩阵启动/监控/聚合脚本: `scripts/scaled_crl/`
+
+当前有效结论以 Stage 8 为准: D4/D16 `arm_push_easy` 1M 对齐实验已完成，`ScaledCRL_base` 与 upstream 曲线对齐；E3 是下一轮 D16 扩展的优先候选。Stage 9 D16 5M 大矩阵发生调度/manifest 事故，不能用于方法比较，应从干净结果目录重启。
+
 ---
 
 ## 目录结构
@@ -29,7 +41,12 @@ ecgcrl_code_package/
 │   └── envs/point_reach.py     # 独立 smoke-test 环境
 ├── configs/                    # 分阶段实验配置
 ├── scripts/                    # 运行脚本
+│   └── scaled_crl/             # Scaled CRL 矩阵启动、监控、聚合工具
+├── third_party/scaling_crl_ours/# Scaled CRL 接入版，当前主实验入口
+├── deliverables/               # 精简实验报告、表格和结果快照
 ├── docs/EXPERIMENT_PLAN.md     # 实验计划
+├── docs/CURRENT_EXPERIMENT_STATUS.md
+├── docs/NEW_SERVER_QUICKSTART.md
 ├── requirements.txt
 ├── environment.yml
 └── pyproject.toml

@@ -1,0 +1,134 @@
+Arguments:
+exp_name: train
+seed: 2
+torch_deterministic: True
+cuda: True
+track: True
+wandb_project_name: scaled_crl
+wandb_entity: wang-kevin3290-princeton-university
+wandb_mode: offline
+wandb_dir: /root/remote/ECGCRL/results/scaled_crl_s09_d16_5M_ablation/ScaledCRL_base_D16_ant_big_maze_seed2_5000000
+wandb_group: ScaledCRL_base_D16
+capture_vis: False
+vis_length: 100
+checkpoint: True
+env_id: ant_big_maze
+episode_length: 1000
+obs_dim: 0
+goal_start_idx: 0
+goal_end_idx: 0
+total_env_steps: 5000000
+num_epochs: 10
+num_envs: 64
+eval_env_id: ant_big_maze
+num_eval_envs: 16
+actor_lr: 0.0003
+critic_lr: 0.0003
+alpha_lr: 0.0003
+batch_size: 64
+gamma: 0.99
+logsumexp_penalty_coeff: 0.1
+max_replay_size: 5000
+min_replay_size: 1000
+unroll_length: 62
+critic_network_width: 256
+actor_network_width: 256
+actor_depth: 16
+critic_depth: 16
+actor_skip_connections: 0
+critic_skip_connections: 0
+num_episodes_per_env: 1
+training_steps_multiplier: 1
+use_all_batches: 0
+num_sgd_batches_per_training_step: 16
+eval_actor: 0
+expl_actor: 1
+entropy_param: 0.5
+disable_entropy: 0
+use_relu: 0
+num_render: 10
+save_buffer: 0
+algo_method: ScaledCRL_base
+algo_enable_evidence_lower_bound: False
+algo_enable_weak_negatives: False
+algo_use_policy_score_head: False
+algo_enable_action_anchor: False
+algo_enable_online_calibration: False
+algo_enable_high_score_failure_probe: False
+algo_enable_extra_diagnostics: True
+algo_evidence_lower_bound_weight: 0.03
+algo_weak_negative_weight: 0.01
+algo_future_positive_weighting: none
+algo_evidence_margin: -1.0
+algo_log_evidence_score_stats: True
+algo_actor_uses_policy_score: False
+algo_actor_uses_evidence_score: True
+algo_policy_score_weight: 1.0
+algo_evidence_score_weight: 1.0
+algo_score_gap_penalty_weight: 0.01
+algo_detach_evidence_for_policy_head: True
+algo_action_anchor_weight: 0.05
+algo_action_anchor_mode: evidence_horizon_weighted
+algo_action_anchor_decay_steps: 0
+algo_action_anchor_max_horizon: 1000
+algo_action_anchor_stop_gradient_weight: True
+algo_action_anchor_use_tanh_space: True
+algo_calibration_budget_ratio: 0.02
+algo_calibration_start_step: 0
+algo_calibration_interval_steps: 1
+algo_calibration_rollout_horizon: 50
+algo_calibration_num_probes: 16
+algo_calibration_target_selector: score_gap
+algo_calibration_loss_weight: 0.1
+algo_calibration_failure_penalty: 0.5
+algo_calibration_success_bonus: 0.25
+algo_calibration_count_steps_in_total: True
+algo_calibration_buffer_max_size: 512
+env_steps_per_actor_step: 0
+num_prefill_env_steps: 0
+num_prefill_actor_steps: 0
+num_training_steps_per_epoch: 0
+
+
+env_steps_per_actor_step: 3968
+num_prefill_env_steps: 64000
+num_prefill_actor_steps: 17.0
+num_training_steps_per_epoch: 124
+run_name: ant_big_maze_ant_big_maze_64_5000000_nenvs:64_criticwidth:256_actorwidth:256_criticdepth:16_actordepth:16_actorskip:0_criticskip:0_2
+making env with env_id: ant_big_maze
+obs_size: 31, action_size: 8
+making env with env_id: ant_big_maze
+data_size: 43
+starting training....
+buffer_state.data[:, envs_idxs, :].shape: (5000, 64, 43)
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 0 out of 10 complete. metrics: {'eval/walltime': 19.373722314834595, 'training/sps': 6232.167514772874, 'training/walltime': 78.95038104057312, 'training/envsteps': 559488.0, 'training/actor_evidence_score': Array(-3.6034477, dtype=float32), 'training/actor_loss': Array(-0.33296454, dtype=float32), 'training/actor_loss_with_anchor': Array(-0.33296454, dtype=float32), 'training/actor_loss_without_anchor': Array(-0.33296454, dtype=float32), 'training/actor_policy_score': Array(-3.6034477, dtype=float32), 'training/alph_aloss': Array(7.0127544, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(3.5864036, dtype=float32), 'training/log_alpha': Array(-0.274978, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.015306, dtype=float32), 'training/original_crl_loss': Array(3.5758977, dtype=float32), 'training/sample_entropy': Array(5.1549177, dtype=float32), 'training/total_critic_loss': Array(3.5864036, dtype=float32), 'eval/episode_reward': Array(-16168.1, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(17133.379, dtype=float32), 'eval/episode_distance_from_origin': Array(5406.615, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 19.373722314834595, 'eval/sps': 825.8609130445051}
+Time elapsed: 0.027 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 1 out of 10 complete. metrics: {'eval/walltime': 22.523832082748413, 'training/sps': 12785.848548904127, 'training/walltime': 117.43292665481567, 'training/envsteps': 1051520.0, 'training/actor_evidence_score': Array(-3.2345865, dtype=float32), 'training/actor_loss': Array(0.74765617, dtype=float32), 'training/actor_loss_with_anchor': Array(0.74765617, dtype=float32), 'training/actor_loss_without_anchor': Array(0.74765617, dtype=float32), 'training/actor_policy_score': Array(-3.2345865, dtype=float32), 'training/alph_aloss': Array(4.3469872, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(3.2048166, dtype=float32), 'training/log_alpha': Array(-0.7751938, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.04412322, dtype=float32), 'training/original_crl_loss': Array(3.1907494, dtype=float32), 'training/sample_entropy': Array(5.3502774, dtype=float32), 'training/total_critic_loss': Array(3.2048166, dtype=float32), 'eval/episode_reward': Array(-17874.291, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(18847.258, dtype=float32), 'eval/episode_distance_from_origin': Array(5820.0586, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.1501097679138184, 'eval/sps': 5079.188085117462}
+Time elapsed: 0.039 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 2 out of 10 complete. metrics: {'eval/walltime': 25.71652102470398, 'training/sps': 12977.94530191907, 'training/walltime': 155.34586191177368, 'training/envsteps': 1543552.0, 'training/actor_evidence_score': Array(-3.025297, dtype=float32), 'training/actor_loss': Array(1.4489421, dtype=float32), 'training/actor_loss_with_anchor': Array(1.4489421, dtype=float32), 'training/actor_loss_without_anchor': Array(1.4489421, dtype=float32), 'training/actor_policy_score': Array(-3.025297, dtype=float32), 'training/alph_aloss': Array(2.749674, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.999173, dtype=float32), 'training/log_alpha': Array(-1.2351655, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.0398345, dtype=float32), 'training/original_crl_loss': Array(2.9858506, dtype=float32), 'training/sample_entropy': Array(5.3745246, dtype=float32), 'training/total_critic_loss': Array(2.999173, dtype=float32), 'eval/episode_reward': Array(-14879.156, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(15856.334, dtype=float32), 'eval/episode_distance_from_origin': Array(5780.036, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.1926889419555664, 'eval/sps': 5011.449687359702}
+Time elapsed: 0.050 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 3 out of 10 complete. metrics: {'eval/walltime': 28.92324423789978, 'training/sps': 12688.533197584453, 'training/walltime': 194.12355136871338, 'training/envsteps': 2035584.0, 'training/actor_evidence_score': Array(-2.8961024, dtype=float32), 'training/actor_loss': Array(1.888588, dtype=float32), 'training/actor_loss_with_anchor': Array(1.888588, dtype=float32), 'training/actor_loss_without_anchor': Array(1.888588, dtype=float32), 'training/actor_policy_score': Array(-2.8961024, dtype=float32), 'training/alph_aloss': Array(1.7570318, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.8652604, dtype=float32), 'training/log_alpha': Array(-1.6830987, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.04318997, dtype=float32), 'training/original_crl_loss': Array(2.8507168, dtype=float32), 'training/sample_entropy': Array(5.3763003, dtype=float32), 'training/total_critic_loss': Array(2.8652604, dtype=float32), 'eval/episode_reward': Array(-15701.853, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(16663.16, dtype=float32), 'eval/episode_distance_from_origin': Array(5695.627, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.206723213195801, 'eval/sps': 4989.517004198968}
+Time elapsed: 0.062 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 4 out of 10 complete. metrics: {'eval/walltime': 32.08113408088684, 'training/sps': 12720.673100613383, 'training/walltime': 232.80326557159424, 'training/envsteps': 2527616.0, 'training/actor_evidence_score': Array(-2.662814, dtype=float32), 'training/actor_loss': Array(2.022608, dtype=float32), 'training/actor_loss_with_anchor': Array(2.022608, dtype=float32), 'training/actor_loss_without_anchor': Array(2.022608, dtype=float32), 'training/actor_policy_score': Array(-2.662814, dtype=float32), 'training/alph_aloss': Array(1.1209629, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.6113937, dtype=float32), 'training/log_alpha': Array(-2.1270585, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.06058777, dtype=float32), 'training/original_crl_loss': Array(2.5936613, dtype=float32), 'training/sample_entropy': Array(5.3228474, dtype=float32), 'training/total_critic_loss': Array(2.6113937, dtype=float32), 'eval/episode_reward': Array(-15631.586, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(16502.178, dtype=float32), 'eval/episode_distance_from_origin': Array(5756.84, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.1578898429870605, 'eval/sps': 5066.674518597373}
+Time elapsed: 0.074 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 5 out of 10 complete. metrics: {'eval/walltime': 35.2651104927063, 'training/sps': 12917.699725975222, 'training/walltime': 270.89301919937134, 'training/envsteps': 3019648.0, 'training/actor_evidence_score': Array(-2.5838563, dtype=float32), 'training/actor_loss': Array(2.1918705, dtype=float32), 'training/actor_loss_with_anchor': Array(2.1918705, dtype=float32), 'training/actor_loss_without_anchor': Array(2.1918705, dtype=float32), 'training/actor_policy_score': Array(-2.5838563, dtype=float32), 'training/alph_aloss': Array(0.7016703, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.5325208, dtype=float32), 'training/log_alpha': Array(-2.5666215, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.07806169, dtype=float32), 'training/original_crl_loss': Array(2.5123415, dtype=float32), 'training/sample_entropy': Array(5.0460587, dtype=float32), 'training/total_critic_loss': Array(2.5325208, dtype=float32), 'eval/episode_reward': Array(-12726.67, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(13478.982, dtype=float32), 'eval/episode_distance_from_origin': Array(5746.7124, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.183976411819458, 'eval/sps': 5025.162856296704}
+Time elapsed: 0.085 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 6 out of 10 complete. metrics: {'eval/walltime': 38.612343072891235, 'training/sps': 12686.531531775654, 'training/walltime': 309.67682695388794, 'training/envsteps': 3511680.0, 'training/actor_evidence_score': Array(-2.2143033, dtype=float32), 'training/actor_loss': Array(2.0262196, dtype=float32), 'training/actor_loss_with_anchor': Array(2.0262196, dtype=float32), 'training/actor_loss_without_anchor': Array(2.0262196, dtype=float32), 'training/actor_policy_score': Array(-2.2143033, dtype=float32), 'training/alph_aloss': Array(0.39132622, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.210311, dtype=float32), 'training/log_alpha': Array(-2.986431, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.14562221, dtype=float32), 'training/original_crl_loss': Array(2.1834013, dtype=float32), 'training/sample_entropy': Array(3.6293752, dtype=float32), 'training/total_critic_loss': Array(2.210311, dtype=float32), 'eval/episode_reward': Array(-15044.798, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(15238.175, dtype=float32), 'eval/episode_distance_from_origin': Array(5850.577, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.3472325801849365, 'eval/sps': 4780.068195654331}
+Time elapsed: 0.097 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 7 out of 10 complete. metrics: {'eval/walltime': 41.79601311683655, 'training/sps': 12714.168387864522, 'training/walltime': 348.3763301372528, 'training/envsteps': 4003712.0, 'training/actor_evidence_score': Array(-1.9967927, dtype=float32), 'training/actor_loss': Array(1.9391837, dtype=float32), 'training/actor_loss_with_anchor': Array(1.9391837, dtype=float32), 'training/actor_loss_without_anchor': Array(1.9391837, dtype=float32), 'training/actor_policy_score': Array(-1.9967927, dtype=float32), 'training/alph_aloss': Array(0.19685975, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(2.037226, dtype=float32), 'training/log_alpha': Array(-3.3633356, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.18998152, dtype=float32), 'training/original_crl_loss': Array(2.005446, dtype=float32), 'training/sample_entropy': Array(1.5951074, dtype=float32), 'training/total_critic_loss': Array(2.037226, dtype=float32), 'eval/episode_reward': Array(-16315.848, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(15927.031, dtype=float32), 'eval/episode_distance_from_origin': Array(5495.6445, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.1836700439453125, 'eval/sps': 5025.646432936327}
+Time elapsed: 0.109 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 8 out of 10 complete. metrics: {'eval/walltime': 44.98431730270386, 'training/sps': 12900.319743399295, 'training/walltime': 386.51740026474, 'training/envsteps': 4495744.0, 'training/actor_evidence_score': Array(-1.7250082, dtype=float32), 'training/actor_loss': Array(1.7503656, dtype=float32), 'training/actor_loss_with_anchor': Array(1.7503656, dtype=float32), 'training/actor_loss_without_anchor': Array(1.7503656, dtype=float32), 'training/actor_policy_score': Array(-1.7250082, dtype=float32), 'training/alph_aloss': Array(0.07532781, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(1.6217462, dtype=float32), 'training/log_alpha': Array(-3.68509, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.3147799, dtype=float32), 'training/original_crl_loss': Array(1.5769367, dtype=float32), 'training/sample_entropy': Array(-1.0729872, dtype=float32), 'training/total_critic_loss': Array(1.6217462, dtype=float32), 'eval/episode_reward': Array(-17077.543, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(15827.167, dtype=float32), 'eval/episode_distance_from_origin': Array(5734.241, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.1883041858673096, 'eval/sps': 5018.34174760447}
+Time elapsed: 0.120 hours
+Available keys in episode_metrics: dict_keys(['dist', 'distance_from_origin', 'forward_reward', 'reward', 'reward_contact', 'reward_ctrl', 'reward_forward', 'reward_survive', 'success', 'success_easy', 'x_position', 'x_velocity', 'y_position', 'y_velocity'])
+epoch 9 out of 10 complete. metrics: {'eval/walltime': 48.27767992019653, 'training/sps': 12679.055404880048, 'training/walltime': 425.32407665252686, 'training/envsteps': 4987776.0, 'training/actor_evidence_score': Array(-1.6306872, dtype=float32), 'training/actor_loss': Array(1.6790109, dtype=float32), 'training/actor_loss_with_anchor': Array(1.6790109, dtype=float32), 'training/actor_loss_without_anchor': Array(1.6790109, dtype=float32), 'training/actor_policy_score': Array(-1.6306872, dtype=float32), 'training/alph_aloss': Array(0.03081519, dtype=float32), 'training/buffer_current_size': Array(5000., dtype=float32), 'training/categorical_accuracy': Array(0., dtype=float32), 'training/critic_loss': Array(1.3702704, dtype=float32), 'training/log_alpha': Array(-3.925217, dtype=float32), 'training/logits_neg': Array(0., dtype=float32), 'training/logits_pos': Array(0., dtype=float32), 'training/logsumexp': Array(-0.42366987, dtype=float32), 'training/original_crl_loss': Array(1.3116915, dtype=float32), 'training/sample_entropy': Array(-2.451997, dtype=float32), 'training/total_critic_loss': Array(1.3702704, dtype=float32), 'eval/episode_reward': Array(-14928.293, dtype=float32), 'eval/episode_success': Array(0., dtype=float32), 'eval/episode_success_easy': Array(0., dtype=float32), 'eval/episode_dist': Array(13651.632, dtype=float32), 'eval/episode_distance_from_origin': Array(5646.463, dtype=float32), 'eval/episode_success_any': Array(0., dtype=float32), 'eval/avg_episode_length': Array(1000., dtype=float32), 'eval/epoch_eval_time': 3.293362617492676, 'eval/sps': 4858.256395762828}
+Time elapsed: 0.132 hours
+Saved args to /root/remote/ECGCRL/results/scaled_crl_s09_d16_5M_ablation/ScaledCRL_base_D16_ant_big_maze_seed2_5000000/runs/ant_big_maze_2_20260519-102702/args.pkl

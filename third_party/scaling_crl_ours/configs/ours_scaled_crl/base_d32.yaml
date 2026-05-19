@@ -1,0 +1,25 @@
+method: ScaledCRL_base
+env_id: arm_push_easy
+eval_env_id: arm_push_easy
+seed: 0
+total_env_steps: 1000000
+num_epochs: 5
+num_envs: 64
+num_eval_envs: 16
+min_replay_size: 1000
+max_replay_size: 5000
+batch_size: 64
+num_sgd_batches_per_training_step: 16
+actor_depth: 32
+critic_depth: 32
+actor_skip_connections: 4
+critic_skip_connections: 4
+algo:
+  method: ScaledCRL_base
+  enable_evidence_lower_bound: false
+  enable_weak_negatives: false
+  use_policy_score_head: false
+  enable_action_anchor: false
+  enable_online_calibration: false
+  enable_high_score_failure_probe: false
+  enable_extra_diagnostics: true

@@ -2,7 +2,20 @@ runs/
 results/
 artifacts/
 .jax_cache/
+.vscode/
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+wandb/
+deliverables/**/pid.txt
+
+# Local/vendor working trees that should not become nested Git repos.
+third_party/scaling_crl_upstream/
+third_party/**/.git/
+third_party/**/__pycache__/
+
+# Non-essential upstream demo assets/results. Keep env XML/mesh assets tracked.
+third_party/scaling_crl_ours/assets/
+third_party/scaling_crl_ours/results_data/
+third_party/scaling_crl_ours/runs/

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import importlib
 import importlib.util
 import inspect
 import os
 from pathlib import Path
+import sys
+import tempfile
 from types import ModuleType
 from typing import Any
 
@@ -46,7 +49,10 @@ JAXGCRL_ALIASES = {
     "ant_big_maze": "ant_big_maze",
     "ant_hardest_maze": "ant_hardest_maze",
     "ant_push": "ant_push",
+    "pusher_easy": "pusher_easy",
     "pusher_hard": "pusher_hard",
+    "arm_push_easy": "arm_push_easy",
+    "arm_push_hard": "arm_push_hard",
     "humanoid": "humanoid",
 }
 
@@ -57,7 +63,10 @@ _ENV_SPECS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "ant_big_maze": ("ant_maze.py", "AntMaze", {"backend": "spring", "maze_layout_name": "big_maze"}),
     "ant_hardest_maze": ("ant_maze.py", "AntMaze", {"backend": "spring", "maze_layout_name": "hardest_maze"}),
     "ant_push": ("ant_push.py", "AntPush", {"backend": "mjx"}),
+    "pusher_easy": ("pusher.py", "Pusher", {"backend": "generalized", "kind": "easy"}),
     "pusher_hard": ("pusher.py", "Pusher", {"backend": "generalized", "kind": "hard"}),
+    "arm_push_easy": ("manipulation/arm_push_easy.py", "ArmPushEasy", {"backend": "mjx"}),
+    "arm_push_hard": ("manipulation/arm_push_hard.py", "ArmPushHard", {"backend": "mjx"}),
     "humanoid": ("humanoid.py", "Humanoid", {"backend": "spring"}),
 }
 
@@ -66,6 +75,16 @@ _MODULE_CACHE: dict[tuple[str, str], ModuleType] = {}
 
 class JaxGCRLError(RuntimeError):
     pass
+
+
+@contextmanager
+def _temporary_cwd(path: Path):
+    old = Path.cwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
 
 
 def canonical_jaxgcrl_name(name: str) -> str:
@@ -117,6 +136,27 @@ def _load_env_module(root: Path, filename: str) -> ModuleType:
     key = (str(root), filename)
     if key in _MODULE_CACHE:
         return _MODULE_CACHE[key]
+    if "/" in filename:
+        package_dir = root / "jaxgcrl" / "envs" / Path(filename).parent
+        package_name = f"_ecgcrl_jaxgcrl_envs_{Path(filename).parent.as_posix().replace('/', '_')}_{abs(hash(str(root))) % 1_000_000}"
+        if package_name not in sys.modules:
+            package = ModuleType(package_name)
+            package.__path__ = [str(package_dir)]  # type: ignore[attr-defined]
+            sys.modules[package_name] = package
+        path = root / "jaxgcrl" / "envs" / filename
+        if not path.exists():
+            raise JaxGCRLError(f"Missing JaxGCRL environment file: {path}")
+        module_name = f"{package_name}.{Path(filename).stem}"
+        spec = importlib.util.spec_from_file_location(module_name, path)
+        if spec is None or spec.loader is None:
+            raise JaxGCRLError(f"Could not load JaxGCRL module from {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+        if filename.startswith("manipulation/"):
+            _patch_manipulation_mjcf_loader(package_name, root)
+        _MODULE_CACHE[key] = module
+        return module
     path = root / "jaxgcrl" / "envs" / filename
     if not path.exists():
         raise JaxGCRLError(f"Missing JaxGCRL environment file: {path}")
@@ -128,6 +168,38 @@ def _load_env_module(root: Path, filename: str) -> ModuleType:
     spec.loader.exec_module(module)
     _MODULE_CACHE[key] = module
     return module
+
+
+def _patch_manipulation_mjcf_loader(package_name: str, root: Path) -> None:
+    arm_envs = sys.modules.get(f"{package_name}.arm_envs")
+    if arm_envs is None or not hasattr(arm_envs, "mjcf"):
+        return
+    mjcf_module = arm_envs.mjcf
+    if hasattr(mjcf_module, "_ecgcrl_original_load"):
+        return
+    original_load = mjcf_module.load
+    mjcf_module._ecgcrl_original_load = original_load
+
+    def load_compat(path, *args, **kwargs):
+        path_obj = Path(path)
+        source = path_obj if path_obj.is_absolute() else (root / "jaxgcrl" / path_obj)
+        if source.exists():
+            text = source.read_text(encoding="utf-8")
+            if "implicitfast" in text:
+                with tempfile.TemporaryDirectory(prefix="ecgcrl_mjcf_") as tmp:
+                    tmp_dir = Path(tmp)
+                    patched = tmp_dir / source.name
+                    patched.write_text(text.replace('integrator="implicitfast"', 'integrator="Euler"'), encoding="utf-8")
+                    original_parent = source.parent
+                    for child in original_parent.iterdir():
+                        if child.is_dir():
+                            link = tmp_dir / child.name
+                            if not link.exists():
+                                os.symlink(child, link, target_is_directory=True)
+                    return original_load(str(patched), *args, **kwargs)
+        return original_load(path, *args, **kwargs)
+
+    mjcf_module.load = load_compat
 
 
 def _to_np(x: Any) -> np.ndarray:
@@ -151,7 +223,11 @@ class JaxGCRLEnvAdapter:
         env_cls = getattr(module, class_name)
         self._device = self._resolve_device(cfg.device)
         with self._device_context():
-            self._env = env_cls(**kwargs)
+            if filename.startswith("manipulation/"):
+                with _temporary_cwd(self.root / "jaxgcrl"):
+                    self._env = env_cls(**kwargs)
+            else:
+                self._env = env_cls(**kwargs)
         self.physics_backend = kwargs.get("backend")
         self.backend_name = "jaxgcrl"
         self._key = jax.random.PRNGKey(int(seed))
@@ -192,13 +268,18 @@ class JaxGCRLEnvAdapter:
         self._step_batch_fn = self._jit(jax.vmap(self._env.step))
         self._pipeline_init_batch_fn = self._jit(jax.vmap(self._env.pipeline_init))
 
-        def raw_obs_from_pipeline_single(pipeline_state):
+        def raw_obs_from_pipeline_single(pipeline_state, goal):
             if self._get_obs_arity == 1:
                 return self._env._get_obs(pipeline_state)
-            zero_action = jnp.zeros((self.action_dim,), dtype=jnp.float32)
-            return self._env._get_obs(pipeline_state, zero_action)
+            if self._get_obs_arity == 2:
+                zero_action = jnp.zeros((self.action_dim,), dtype=jnp.float32)
+                return self._env._get_obs(pipeline_state, zero_action)
+            return self._env._get_obs(pipeline_state, goal, jnp.asarray(0.0, dtype=jnp.float32))
 
         self._raw_obs_batch_fn = self._jit(jax.vmap(raw_obs_from_pipeline_single))
+        self._update_goal_visualization_batch_fn = None
+        if hasattr(self._env, "_update_goal_visualization"):
+            self._update_goal_visualization_batch_fn = self._jit(jax.vmap(self._env._update_goal_visualization))
 
     def _resolve_device(self, device: str) -> jax.Device | None:
         if device in {"", "auto", None}:  # type: ignore[comparison-overlap]
@@ -317,11 +398,41 @@ class JaxGCRLEnvAdapter:
             raise JaxGCRLError(f"Batched goals for {self.name} must have shape [N, >=2]; got {goal_arr.shape}")
         return q.at[:, -2:].set(goal_arr[:, :2])
 
-    def _raw_obs_from_pipeline(self, pipeline_state: Any):
+    def _uses_virtual_goal(self) -> bool:
+        return self._get_obs_arity >= 3
+
+    def _raw_obs_from_pipeline(self, pipeline_state: Any, goal: np.ndarray | jax.Array | None = None):
         if self._get_obs_arity == 1:
             return self._env._get_obs(pipeline_state)
+        if self._get_obs_arity == 2:
+            zero_action = jnp.zeros((self.action_dim,), dtype=jnp.float32)
+            return self._env._get_obs(pipeline_state, zero_action)
+        if goal is None:
+            raise JaxGCRLError(f"{self.name} _get_obs requires a goal")
+        goal_arr = jnp.asarray(goal, dtype=jnp.float32)
+        return self._env._get_obs(pipeline_state, goal_arr, jnp.asarray(0.0, dtype=jnp.float32))
+
+    def _state_info_with_goal(self, info: dict[str, Any], goal: np.ndarray | jax.Array, *, batch: bool = False) -> dict[str, Any]:
+        updated = dict(info)
+        updated["goal"] = jnp.asarray(goal, dtype=jnp.float32)
+        if "timestep" in updated:
+            if batch:
+                updated["timestep"] = jnp.zeros((updated["goal"].shape[0],), dtype=jnp.float32)
+            else:
+                updated["timestep"] = jnp.asarray(0.0, dtype=jnp.float32)
+        return updated
+
+    def _pipeline_with_goal(self, pipeline_state: Any, goal: np.ndarray | jax.Array):
+        if self._uses_virtual_goal() and hasattr(self._env, "_update_goal_visualization"):
+            return self._env._update_goal_visualization(pipeline_state, jnp.asarray(goal, dtype=jnp.float32))
+        return pipeline_state
+
+    def _pipeline_with_goal_batch(self, pipeline_state: Any, goals: np.ndarray | jax.Array):
+        if self._uses_virtual_goal() and self._update_goal_visualization_batch_fn is not None:
+            return self._update_goal_visualization_batch_fn(pipeline_state, jnp.asarray(goals, dtype=jnp.float32))
         zero_action = jnp.zeros((self.action_dim,), dtype=jnp.float32)
-        return self._env._get_obs(pipeline_state, zero_action)
+        del zero_action
+        return pipeline_state
 
     def reset_to(
         self,
@@ -342,17 +453,21 @@ class JaxGCRLEnvAdapter:
                 f"reset_state for {self.name} has shape {snapshot.shape}, expected at least {q_size + qd_size}"
             )
         with self._device_context():
+            goal_j = jnp.asarray(goal, dtype=jnp.float32)
             q = jnp.asarray(snapshot[:q_size], dtype=jnp.float32)
             qd = jnp.asarray(snapshot[q_size : q_size + qd_size], dtype=jnp.float32)
-            q = self._set_goal_in_q(q, np.asarray(goal, dtype=np.float32))
+            if not self._uses_virtual_goal():
+                q = self._set_goal_in_q(q, np.asarray(goal, dtype=np.float32))
             pipeline_state = self._env.pipeline_init(q, qd)
-            raw_obs = self._raw_obs_from_pipeline(pipeline_state)
+            pipeline_state = self._pipeline_with_goal(pipeline_state, goal_j)
+            raw_obs = self._raw_obs_from_pipeline(pipeline_state, goal_j)
             base_state = self._reset_fn(self._split_key())
             self._state = base_state.replace(
                 pipeline_state=pipeline_state,
                 obs=raw_obs,
                 reward=jnp.asarray(0.0, dtype=jnp.float32),
                 done=jnp.asarray(0.0, dtype=jnp.float32),
+                info=self._state_info_with_goal(base_state.info, goal_j),
             )
         self.t = 0
         obs, desired_goal, _ = self._split_raw_obs(self._state.obs)
@@ -379,17 +494,21 @@ class JaxGCRLEnvAdapter:
         self._key, subkey = jax.random.split(self._key)
         keys = jax.random.split(subkey, batch_size)
         with self._device_context():
+            goals_j = jnp.asarray(goal_arr, dtype=jnp.float32)
             q = jnp.asarray(snapshots[:, :q_size], dtype=jnp.float32)
             qd = jnp.asarray(snapshots[:, q_size : q_size + qd_size], dtype=jnp.float32)
-            q = self._set_goal_in_q_batch(q, goal_arr)
+            if not self._uses_virtual_goal():
+                q = self._set_goal_in_q_batch(q, goal_arr)
             pipeline_state = self._pipeline_init_batch_fn(q, qd)
-            raw_obs = self._raw_obs_batch_fn(pipeline_state)
+            pipeline_state = self._pipeline_with_goal_batch(pipeline_state, goals_j)
+            raw_obs = self._raw_obs_batch_fn(pipeline_state, goals_j)
             base_state = self._reset_batch_fn(keys)
             self._batch_state = base_state.replace(
                 pipeline_state=pipeline_state,
                 obs=raw_obs,
                 reward=jnp.zeros((batch_size,), dtype=jnp.float32),
                 done=jnp.zeros((batch_size,), dtype=jnp.float32),
+                info=self._state_info_with_goal(base_state.info, goals_j, batch=True),
             )
         self.batch_t = np.zeros((batch_size,), dtype=np.int32)
         obs, desired_goal, _ = self._split_raw_obs(self._batch_state.obs)

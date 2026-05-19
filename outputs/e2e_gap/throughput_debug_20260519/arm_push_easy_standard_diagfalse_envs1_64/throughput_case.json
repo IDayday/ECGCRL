@@ -1,0 +1,8 @@
+{
+  "env": "arm_push_easy",
+  "path": "standard",
+  "diagnostics": false,
+  "num_envs": 1,
+  "steps": 64,
+  "notes": "benchmark"
+}

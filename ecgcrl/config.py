@@ -157,6 +157,29 @@ class ClosureConfig:
 
 
 @dataclass
+class DiagnosticsConfig:
+    enable_e2e_diagnostics: bool = False
+    diag_interval: int = 5_000
+    diag_num_score_bins: int = 10
+    diag_support_mode: str = "none"  # batch_l2 | batch_knn | none
+    diag_knn_k: int = 5
+    diag_support_violation_threshold: float = 1.0
+    diag_probe_enable: bool = False
+    diag_probe_interval: int = 5_000
+    diag_probe_batch_size: int = 64
+    diag_probe_horizon: int = 64
+    diag_probe_top_score_fraction: float = 0.10
+    diag_object_metrics_enable: bool = False
+    diag_coverage_enable: bool = False
+    diag_coverage_knn_k: int = 5
+    diag_coverage_eval_goal_sample_size: int = 256
+    diag_coverage_replay_goal_sample_size: int = 1024
+    diag_topology_enable: bool = False
+    diag_topology_candidate_count: int = 128
+    diag_output_dir: str = ""
+
+
+@dataclass
 class TrainConfig:
     seed: int = 0
     method_name: str = "CRL"
@@ -197,6 +220,7 @@ class ExperimentConfig:
     algo: AlgorithmConfig = field(default_factory=AlgorithmConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     closure: ClosureConfig = field(default_factory=ClosureConfig)
+    diagnostics: DiagnosticsConfig = field(default_factory=DiagnosticsConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
 
 

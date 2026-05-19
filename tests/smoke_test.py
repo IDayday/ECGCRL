@@ -64,6 +64,15 @@ def test_one_update_smoke():
 
 def test_train_logs_requested_metrics(tmp_path: Path):
     cfg = load_config("configs/base_point.yaml")
+    cfg.diagnostics.enable_e2e_diagnostics = True
+    cfg.diagnostics.diag_interval = 32
+    cfg.diagnostics.diag_num_score_bins = 5
+    cfg.diagnostics.diag_support_mode = "batch_l2"
+    cfg.diagnostics.diag_probe_enable = True
+    cfg.diagnostics.diag_probe_interval = 64
+    cfg.diagnostics.diag_probe_batch_size = 8
+    cfg.diagnostics.diag_probe_horizon = 16
+    cfg.diagnostics.diag_output_dir = str(tmp_path / "train_logs_diag")
     cfg.network.hidden_dims = (16, 16)
     cfg.train.total_env_steps = 256
     cfg.train.start_training_steps = 16
@@ -84,6 +93,8 @@ def test_train_logs_requested_metrics(tmp_path: Path):
     assert metrics_path.exists()
     assert summary_path.exists()
     assert jsonl_path.exists()
+    assert (tmp_path / "train_logs_diag" / "score_bins.csv").exists()
+    assert (tmp_path / "train_logs_diag" / "probe_results.csv").exists()
 
     with open(metrics_path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -103,6 +114,30 @@ def test_train_logs_requested_metrics(tmp_path: Path):
         assert last[key] != ""
         if key not in {"method_name", "config_hash"}:
             assert np.isfinite(float(last[key]))
+
+
+def test_train_diagnostics_disabled_keeps_diag_artifacts_off(tmp_path: Path):
+    cfg = load_config("configs/base_point.yaml")
+    cfg.network.hidden_dims = (16, 16)
+    cfg.train.total_env_steps = 96
+    cfg.train.start_training_steps = 16
+    cfg.train.update_after = 16
+    cfg.train.min_replay_size = 16
+    cfg.train.batch_size = 16
+    cfg.train.eval_interval = 48
+    cfg.train.log_interval = 32
+    cfg.train.eval_episodes = 2
+    cfg.train.output_dir = str(tmp_path / "diag_disabled")
+    train(cfg, config_path="configs/base_point.yaml")
+
+    metrics_path = tmp_path / "diag_disabled" / "metrics.csv"
+    with open(metrics_path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert rows
+    last = rows[-1]
+    assert "eval/success_rate" in last
+    assert "diag/score_action_gap" not in last
+    assert not (tmp_path / "diag_disabled" / "diagnostics").exists()
 
 
 def test_calibration_budget_counts_toward_total_env_steps(tmp_path: Path):

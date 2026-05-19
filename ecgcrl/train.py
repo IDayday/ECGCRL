@@ -53,7 +53,19 @@ from .config import (
     load_config,
     save_config,
 )
-from .diagnostics import evaluate_policy, probe_high_score_failure_rate, replay_score_diagnostics
+from .diagnostics import (
+    append_csv_rows,
+    compute_score_bins,
+    compute_score_quantile_bins,
+    compute_score_rank_metrics,
+    e2e_action_gap_diagnostics,
+    evaluate_policy,
+    replay_score_diagnostics,
+    run_coverage_diagnostics,
+    run_high_score_probe_evaluator,
+    run_topology_diagnostics,
+    write_json,
+)
 from .envs import make_env
 from .replay_buffer import CalibrationBuffer, EpisodeBuilder, TrajectoryReplayBuffer
 
@@ -192,6 +204,34 @@ def make_agent_and_buffers(cfg: ExperimentConfig) -> tuple[Any, Any, Any, ECGCRL
     return env, eval_env, cal_env, agent, replay, cal_buffer
 
 
+def diagnostics_enabled(cfg: ExperimentConfig) -> bool:
+    return bool(getattr(cfg, "diagnostics", None) and cfg.diagnostics.enable_e2e_diagnostics)
+
+
+def make_diagnostics_dir(cfg: ExperimentConfig, out_dir: Path) -> Path | None:
+    if not diagnostics_enabled(cfg):
+        return None
+    if cfg.diagnostics.diag_output_dir:
+        diag_dir = Path(cfg.diagnostics.diag_output_dir)
+    else:
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        run_id = f"{stamp}_{cfg.env.name}_{cfg.train.method_name}_seed{cfg.train.seed}"
+        diag_dir = Path("outputs") / "e2e_gap" / run_id
+    diag_dir.mkdir(parents=True, exist_ok=True)
+    save_config(cfg, diag_dir / "run_config.yaml")
+    write_json(
+        diag_dir / "args.json",
+        {
+            "train_output_dir": str(out_dir),
+            "diagnostics_output_dir": str(diag_dir),
+            "enable_e2e_diagnostics": True,
+            "diag_interval": cfg.diagnostics.diag_interval,
+            "diag_probe_enable": cfg.diagnostics.diag_probe_enable,
+        },
+    )
+    return diag_dir
+
+
 def effective_rollout_envs(cfg: ExperimentConfig, env: Any) -> int:
     requested = int(cfg.env.parallel_envs or cfg.env.num_envs or 1)
     requested = max(1, min(requested, cfg.train.total_env_steps))
@@ -328,6 +368,7 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
         cfg.algo.calibration_loss_weight = cfg.calibration.calibration_loss_weight
     out_dir = Path(cfg.train.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    diag_dir = make_diagnostics_dir(cfg, out_dir)
     env, eval_env, cal_env, agent, replay, cal_buffer = make_agent_and_buffers(cfg)
     save_config(cfg, out_dir / "config.resolved.yaml")
     resolved_config_hash = config_hash(cfg)
@@ -364,6 +405,8 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
     metric_fieldnames: list[str] = []
     next_log_step = max(1, cfg.train.log_interval)
     next_eval_step = max(1, cfg.train.eval_interval)
+    next_diag_step = max(1, int(cfg.diagnostics.diag_interval)) if diagnostics_enabled(cfg) else None
+    next_probe_step = max(1, int(cfg.diagnostics.diag_probe_interval)) if diagnostics_enabled(cfg) else None
     next_calibration_step = max(1, calibration_start_step(cfg.calibration))
     next_save_step = cfg.train.save_interval if cfg.train.save_interval > 0 else None
     rollout_flush_interval = max(0, int(cfg.train.rollout_flush_interval))
@@ -492,7 +535,20 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                 counted_env_steps += used_steps
             next_calibration_step += max(1, calibration_interval_steps(cfg.calibration))
 
-        should_log = counted_env_steps >= next_log_step or counted_env_steps >= cfg.train.total_env_steps
+        should_diag = bool(
+            diagnostics_enabled(cfg)
+            and next_diag_step is not None
+            and counted_env_steps >= next_diag_step
+            and replay.num_transitions > 0
+        )
+        should_probe = bool(
+            diagnostics_enabled(cfg)
+            and cfg.diagnostics.diag_probe_enable
+            and next_probe_step is not None
+            and counted_env_steps >= next_probe_step
+            and replay.num_transitions > 0
+        )
+        should_log = counted_env_steps >= next_log_step or counted_env_steps >= cfg.train.total_env_steps or should_diag or should_probe
         should_eval = counted_env_steps >= next_eval_step or counted_env_steps >= cfg.train.total_env_steps
         if should_log or should_eval:
             elapsed_sec = time.perf_counter() - start_time
@@ -518,39 +574,116 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
             }
             row.update(last_update_metrics)
             row.update(cal_metrics)
-            row.update(
-                replay_score_diagnostics(
-                    agent,
-                    replay,
-                    batch_size=min(cfg.train.diagnostic_batch_size, max(1, replay.num_transitions)),
-                )
-                if replay.num_transitions > 0
-                else {}
-            )
-            if should_eval:
-                eval_metrics = evaluate_policy(eval_env, agent, cfg.train.eval_episodes, cfg.env.max_episode_steps)
-                row.update(eval_metrics)
+            diag_arrays: dict[str, np.ndarray] | None = None
+            if should_diag:
+                diag_batch = replay.sample(min(cfg.train.diagnostic_batch_size, max(1, replay.num_transitions)))
                 row.update(
-                    probe_high_score_failure_rate(
-                        eval_env,
+                    replay_score_diagnostics(
                         agent,
                         replay,
                         batch_size=min(cfg.train.diagnostic_batch_size, max(1, replay.num_transitions)),
-                        probe_count=cfg.train.diagnostic_probe_count,
                     )
-                    if replay.num_transitions > 0
-                    else {
-                        "diag/high_score_failure_rate": 0.0,
-                        "diag/high_score_failure_count": 0.0,
-                        "diag/high_score_probe_count": 0.0,
-                    }
                 )
+                diag_metrics, diag_arrays = e2e_action_gap_diagnostics(
+                    agent,
+                    diag_batch,
+                    support_mode=cfg.diagnostics.diag_support_mode,
+                    knn_k=cfg.diagnostics.diag_knn_k,
+                    support_violation_threshold=cfg.diagnostics.diag_support_violation_threshold,
+                )
+                row.update(diag_metrics)
+                score_bin_rows, ece_payload = compute_score_bins(
+                    diag_arrays["policy_action_score"],
+                    diag_arrays["future_successes"],
+                    support_distances=diag_arrays["support_distances"],
+                    num_bins=cfg.diagnostics.diag_num_score_bins,
+                )
+                row["diag/ece"] = float(ece_payload.get("ece", 0.0))
+                row["diag/ece_raw"] = float(ece_payload.get("ece_raw", row["diag/ece"]))
+                row["diag/ece_num_probe_rows"] = float(ece_payload.get("ece_num_probe_rows", 0))
+                row["diag/ece_num_nonempty_bins"] = float(ece_payload.get("ece_num_nonempty_bins", 0))
+                row["diag/ece_reliable"] = bool(ece_payload.get("ece_reliable", False))
+                quantile_rows = compute_score_quantile_bins(
+                    diag_arrays["policy_action_score"],
+                    diag_arrays["future_successes"],
+                    support_distances=diag_arrays["support_distances"],
+                    num_bins=cfg.diagnostics.diag_num_score_bins,
+                )
+                rank_metrics = compute_score_rank_metrics(
+                    diag_arrays["policy_action_score"],
+                    diag_arrays["future_successes"],
+                    support_distances=diag_arrays["support_distances"],
+                )
+                for key, value in rank_metrics.items():
+                    if isinstance(value, (int, float, np.integer, np.floating)):
+                        row[f"diag/rank/{key}"] = value
+                if diag_dir is not None:
+                    enriched_bins = [
+                        {
+                            "env_step": counted_env_steps,
+                            "source": "diagnostic_batch_future_success",
+                            **bin_row,
+                        }
+                        for bin_row in score_bin_rows
+                    ]
+                    append_csv_rows(diag_dir / "score_bins.csv", enriched_bins)
+                    append_csv_rows(diag_dir / "diagnostics_score_bins.csv", enriched_bins)
+                    append_csv_rows(
+                        diag_dir / "score_quantile_bins.csv",
+                        [
+                            {
+                                "env_step": counted_env_steps,
+                                "source": "diagnostic_batch_future_success",
+                                **bin_row,
+                            }
+                            for bin_row in quantile_rows
+                        ],
+                    )
+                    write_json(diag_dir / "diagnostics_ece.json", {"env_step": counted_env_steps, **ece_payload})
+                    write_json(diag_dir / "score_rank_metrics.json", {"env_step": counted_env_steps, **rank_metrics})
+                if cfg.diagnostics.diag_coverage_enable:
+                    coverage_eval_rows, coverage_candidate_rows, coverage_summary = run_coverage_diagnostics(
+                        eval_env,
+                        agent,
+                        replay,
+                        env_step=counted_env_steps,
+                        knn_k=cfg.diagnostics.diag_coverage_knn_k,
+                        eval_goal_sample_size=cfg.diagnostics.diag_coverage_eval_goal_sample_size,
+                        replay_goal_sample_size=cfg.diagnostics.diag_coverage_replay_goal_sample_size,
+                        candidate_batch_size=cfg.train.diagnostic_batch_size,
+                        support_mode=cfg.diagnostics.diag_support_mode,
+                        support_knn_k=cfg.diagnostics.diag_knn_k,
+                    )
+                    for key, value in coverage_summary.items():
+                        if isinstance(value, (int, float, np.integer, np.floating, bool, np.bool_)):
+                            row[f"diag/coverage/{key}"] = value
+                    if diag_dir is not None:
+                        append_csv_rows(diag_dir / "eval_goal_to_replay_knn.csv", coverage_eval_rows)
+                        append_csv_rows(diag_dir / "candidate_score_support_success.csv", coverage_candidate_rows)
+                        write_json(diag_dir / "coverage_summary.json", coverage_summary)
+                if cfg.diagnostics.diag_topology_enable:
+                    topology_rows, topology_summary = run_topology_diagnostics(
+                        eval_env,
+                        agent,
+                        replay,
+                        env_step=counted_env_steps,
+                        candidate_count=cfg.diagnostics.diag_topology_candidate_count,
+                        horizon=cfg.diagnostics.diag_probe_horizon,
+                    )
+                    for key, value in topology_summary.items():
+                        if isinstance(value, (int, float, np.integer, np.floating, bool, np.bool_)):
+                            row[f"diag/topology/{key}"] = value
+                    if diag_dir is not None:
+                        append_csv_rows(diag_dir / "topology_candidates.csv", topology_rows)
+                        write_json(diag_dir / "topology_summary.json", topology_summary)
+            if should_eval:
+                eval_metrics = evaluate_policy(eval_env, agent, cfg.train.eval_episodes, cfg.env.max_episode_steps)
+                row.update(eval_metrics)
                 eval_success = float(eval_metrics.get("eval/success_rate", float("nan")))
                 eval_distance = float(eval_metrics.get("eval/final_distance", float("nan")))
                 eval_steps.append(counted_env_steps)
                 eval_success_rates.append(eval_success if np.isfinite(eval_success) else 0.0)
                 eval_time_near_goal.append(float(eval_metrics.get("eval/time_near_goal", 0.0)))
-                eval_high_score_failure_rate.append(float(row.get("diag/high_score_failure_rate", 0.0)))
                 if np.isfinite(eval_success) and (
                     eval_success > best_eval_success_rate
                     or (eval_success == best_eval_success_rate and eval_distance < best_eval_final_distance)
@@ -559,6 +692,70 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                     best_eval_final_distance = eval_distance
                     best_eval_step = counted_env_steps
                 agent.save(out_dir / "checkpoint_latest.pkl")
+            if should_probe:
+                probe_rows, probe_summary, object_rows = run_high_score_probe_evaluator(
+                    eval_env,
+                    agent,
+                    replay,
+                    env_step=counted_env_steps,
+                    batch_size=cfg.diagnostics.diag_probe_batch_size,
+                    horizon=cfg.diagnostics.diag_probe_horizon,
+                    top_score_fraction=cfg.diagnostics.diag_probe_top_score_fraction,
+                    support_mode=cfg.diagnostics.diag_support_mode,
+                    knn_k=cfg.diagnostics.diag_knn_k,
+                    include_object_metrics=cfg.diagnostics.diag_object_metrics_enable,
+                )
+                row.update({k: v for k, v in probe_summary.items() if isinstance(v, (int, float, np.integer, np.floating))})
+                if diag_dir is not None:
+                    append_csv_rows(diag_dir / "probe_results.csv", probe_rows)
+                    if object_rows:
+                        append_csv_rows(diag_dir / "object_metrics.csv", object_rows)
+                    probe_bins, probe_ece = compute_score_bins(
+                        np.asarray([r["score"] for r in probe_rows], dtype=np.float32),
+                        np.asarray([r["success"] for r in probe_rows], dtype=np.float32),
+                        support_distances=np.asarray([r["action_support_distance"] for r in probe_rows], dtype=np.float32),
+                        num_bins=cfg.diagnostics.diag_num_score_bins,
+                    )
+                    probe_quantile_bins = compute_score_quantile_bins(
+                        np.asarray([r["score"] for r in probe_rows], dtype=np.float32),
+                        np.asarray([r["success"] for r in probe_rows], dtype=np.float32),
+                        support_distances=np.asarray([r["action_support_distance"] for r in probe_rows], dtype=np.float32),
+                        num_bins=cfg.diagnostics.diag_num_score_bins,
+                    )
+                    probe_rank_metrics = compute_score_rank_metrics(
+                        np.asarray([r["score"] for r in probe_rows], dtype=np.float32),
+                        np.asarray([r["success"] for r in probe_rows], dtype=np.float32),
+                        support_distances=np.asarray([r["action_support_distance"] for r in probe_rows], dtype=np.float32),
+                        high_score_mask=np.asarray([bool(r.get("probe_valid_for_h1", False)) for r in probe_rows], dtype=bool),
+                    )
+                    append_csv_rows(
+                        diag_dir / "score_bins.csv",
+                        [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_bins],
+                    )
+                    append_csv_rows(
+                        diag_dir / "score_quantile_bins.csv",
+                        [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_quantile_bins],
+                    )
+                    write_json(diag_dir / "probe_summary.json", {"env_step": counted_env_steps, **probe_summary})
+                    write_json(diag_dir / "diagnostics_ece.json", {"env_step": counted_env_steps, **probe_ece})
+                    write_json(diag_dir / "score_rank_metrics.json", {"env_step": counted_env_steps, **probe_rank_metrics})
+                    row["diag/ece"] = float(probe_ece.get("ece", row.get("diag/ece", 0.0)))
+                    row["diag/ece_raw"] = float(probe_ece.get("ece_raw", row.get("diag/ece", 0.0)))
+                    row["diag/ece_num_probe_rows"] = float(probe_ece.get("ece_num_probe_rows", 0))
+                    row["diag/ece_num_nonempty_bins"] = float(probe_ece.get("ece_num_nonempty_bins", 0))
+                    row["diag/ece_reliable"] = bool(probe_ece.get("ece_reliable", False))
+                    for key, value in probe_rank_metrics.items():
+                        if isinstance(value, (int, float, np.integer, np.floating)):
+                            row[f"diag/rank/{key}"] = value
+                    summary_payload = {
+                        "env_step": counted_env_steps,
+                        "train_output_dir": str(out_dir),
+                        "diagnostics_output_dir": str(diag_dir),
+                        "probe_summary": probe_summary,
+                        "latest_metrics": {k: v for k, v in row.items() if str(k).startswith("diag/")},
+                    }
+                    write_json(diag_dir / "diagnostics_summary.json", summary_payload)
+                eval_high_score_failure_rate.append(float(row.get("diag/high_score_failure_rate", 0.0)))
             row["best_eval/success_rate"] = best_eval_success_rate if best_eval_success_rate > -float("inf") else float("nan")
             row["best_eval/final_distance"] = best_eval_final_distance if best_eval_step > 0 else float("nan")
             row["best_eval/step"] = best_eval_step
@@ -577,6 +774,12 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                 next_log_step += max(1, cfg.train.log_interval)
             while next_eval_step <= counted_env_steps:
                 next_eval_step += max(1, cfg.train.eval_interval)
+            if next_diag_step is not None:
+                while next_diag_step <= counted_env_steps:
+                    next_diag_step += max(1, int(cfg.diagnostics.diag_interval))
+            if next_probe_step is not None:
+                while next_probe_step <= counted_env_steps:
+                    next_probe_step += max(1, int(cfg.diagnostics.diag_probe_interval))
 
         if next_save_step is not None and counted_env_steps >= next_save_step:
             agent.save(out_dir / f"checkpoint_{counted_env_steps}.pkl")
@@ -624,9 +827,63 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=str, default=None, help="YAML config path")
     parser.add_argument("--set", action="append", default=[], help="Override, e.g. --set train.total_env_steps=10000")
+    parser.add_argument("--enable_e2e_diagnostics", action="store_true", help="Enable diagnostic-only E2E gap logging.")
+    parser.add_argument("--diag_interval", type=int, default=None)
+    parser.add_argument("--diag_num_score_bins", type=int, default=None)
+    parser.add_argument("--diag_support_mode", choices=["batch_l2", "batch_knn", "none"], default=None)
+    parser.add_argument("--diag_knn_k", type=int, default=None)
+    parser.add_argument("--diag_probe_enable", action="store_true")
+    parser.add_argument("--diag_probe_interval", type=int, default=None)
+    parser.add_argument("--diag_probe_batch_size", type=int, default=None)
+    parser.add_argument("--diag_probe_horizon", type=int, default=None)
+    parser.add_argument("--diag_probe_top_score_fraction", type=float, default=None)
+    parser.add_argument("--diag_object_metrics_enable", action="store_true")
+    parser.add_argument("--diag_coverage_enable", action="store_true")
+    parser.add_argument("--diag_coverage_knn_k", type=int, default=None)
+    parser.add_argument("--diag_coverage_eval_goal_sample_size", type=int, default=None)
+    parser.add_argument("--diag_coverage_replay_goal_sample_size", type=int, default=None)
+    parser.add_argument("--diag_topology_enable", action="store_true")
+    parser.add_argument("--diag_topology_candidate_count", type=int, default=None)
+    parser.add_argument("--diag_output_dir", type=str, default=None)
     args = parser.parse_args()
     overrides = parse_overrides(args.set)
     cfg = load_config(args.config, overrides=overrides)
+    if args.enable_e2e_diagnostics:
+        cfg.diagnostics.enable_e2e_diagnostics = True
+    if args.diag_interval is not None:
+        cfg.diagnostics.diag_interval = int(args.diag_interval)
+    if args.diag_num_score_bins is not None:
+        cfg.diagnostics.diag_num_score_bins = int(args.diag_num_score_bins)
+    if args.diag_support_mode is not None:
+        cfg.diagnostics.diag_support_mode = args.diag_support_mode
+    if args.diag_knn_k is not None:
+        cfg.diagnostics.diag_knn_k = int(args.diag_knn_k)
+    if args.diag_probe_enable:
+        cfg.diagnostics.diag_probe_enable = True
+    if args.diag_probe_interval is not None:
+        cfg.diagnostics.diag_probe_interval = int(args.diag_probe_interval)
+    if args.diag_probe_batch_size is not None:
+        cfg.diagnostics.diag_probe_batch_size = int(args.diag_probe_batch_size)
+    if args.diag_probe_horizon is not None:
+        cfg.diagnostics.diag_probe_horizon = int(args.diag_probe_horizon)
+    if args.diag_probe_top_score_fraction is not None:
+        cfg.diagnostics.diag_probe_top_score_fraction = float(args.diag_probe_top_score_fraction)
+    if args.diag_object_metrics_enable:
+        cfg.diagnostics.diag_object_metrics_enable = True
+    if args.diag_coverage_enable:
+        cfg.diagnostics.diag_coverage_enable = True
+    if args.diag_coverage_knn_k is not None:
+        cfg.diagnostics.diag_coverage_knn_k = int(args.diag_coverage_knn_k)
+    if args.diag_coverage_eval_goal_sample_size is not None:
+        cfg.diagnostics.diag_coverage_eval_goal_sample_size = int(args.diag_coverage_eval_goal_sample_size)
+    if args.diag_coverage_replay_goal_sample_size is not None:
+        cfg.diagnostics.diag_coverage_replay_goal_sample_size = int(args.diag_coverage_replay_goal_sample_size)
+    if args.diag_topology_enable:
+        cfg.diagnostics.diag_topology_enable = True
+    if args.diag_topology_candidate_count is not None:
+        cfg.diagnostics.diag_topology_candidate_count = int(args.diag_topology_candidate_count)
+    if args.diag_output_dir is not None:
+        cfg.diagnostics.diag_output_dir = args.diag_output_dir
     train(cfg, config_path=args.config)
 
 

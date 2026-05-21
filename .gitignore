@@ -1,6 +1,8 @@
 runs/
 results/
 artifacts/
+outputs/
+deliverables/
 .jax_cache/
 .vscode/
 __pycache__/

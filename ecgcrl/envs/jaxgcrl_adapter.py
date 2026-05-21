@@ -59,9 +59,21 @@ JAXGCRL_ALIASES = {
 
 _ENV_SPECS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "ant": ("ant.py", "Ant", {"backend": "spring"}),
-    "ant_u_maze": ("ant_maze.py", "AntMaze", {"backend": "spring", "maze_layout_name": "u_maze"}),
-    "ant_big_maze": ("ant_maze.py", "AntMaze", {"backend": "spring", "maze_layout_name": "big_maze"}),
-    "ant_hardest_maze": ("ant_maze.py", "AntMaze", {"backend": "spring", "maze_layout_name": "hardest_maze"}),
+    "ant_u_maze": (
+        "ant_maze.py",
+        "AntMaze",
+        {"backend": "spring", "maze_layout_name": "u_maze", "exclude_current_positions_from_observation": False},
+    ),
+    "ant_big_maze": (
+        "ant_maze.py",
+        "AntMaze",
+        {"backend": "spring", "maze_layout_name": "big_maze", "exclude_current_positions_from_observation": False},
+    ),
+    "ant_hardest_maze": (
+        "ant_maze.py",
+        "AntMaze",
+        {"backend": "spring", "maze_layout_name": "hardest_maze", "exclude_current_positions_from_observation": False},
+    ),
     "ant_push": ("ant_push.py", "AntPush", {"backend": "mjx"}),
     "pusher_easy": ("pusher.py", "Pusher", {"backend": "generalized", "kind": "easy"}),
     "pusher_hard": ("pusher.py", "Pusher", {"backend": "generalized", "kind": "hard"}),
@@ -87,6 +99,34 @@ def _temporary_cwd(path: Path):
         os.chdir(old)
 
 
+def _has_jaxgcrl_layout(root: Path) -> bool:
+    return (root / "jaxgcrl" / "envs").is_dir()
+
+
+def _has_scaling_crl_layout(root: Path) -> bool:
+    return (root / "envs").is_dir()
+
+
+def _envs_dir(root: Path) -> Path:
+    if _has_jaxgcrl_layout(root):
+        return root / "jaxgcrl" / "envs"
+    if _has_scaling_crl_layout(root):
+        return root / "envs"
+    return root / "jaxgcrl" / "envs"
+
+
+def env_runtime_cwd(root: Path) -> Path:
+    if _has_jaxgcrl_layout(root):
+        return root / "jaxgcrl"
+    return root
+
+
+def _default_goal_indices(name: str, goal_dim: int) -> np.ndarray:
+    if name in {"ant_u_maze", "ant_big_maze", "ant_hardest_maze"}:
+        return np.arange(goal_dim, dtype=np.int32)
+    raise JaxGCRLError(f"{name} does not expose goal_indices; add an explicit adapter mapping.")
+
+
 def canonical_jaxgcrl_name(name: str) -> str:
     try:
         return JAXGCRL_ALIASES[name]
@@ -101,8 +141,10 @@ def candidate_jaxgcrl_roots(cfg: EnvConfig | None = None) -> list[Path]:
     env_path = os.environ.get("JAXGCRL_PATH")
     if env_path:
         roots.append(Path(env_path).expanduser())
+    repo_root = Path(__file__).resolve().parents[2]
     repo_parent = Path(__file__).resolve().parents[3]
     roots.append(repo_parent / "JaxGCRL")
+    roots.append(repo_root / "third_party" / "scaling_crl_ours")
     roots.append(Path.cwd().parent / "JaxGCRL")
     roots.append(Path("/root/remote/project/JaxGCRL"))
     deduped: list[Path] = []
@@ -115,7 +157,7 @@ def candidate_jaxgcrl_roots(cfg: EnvConfig | None = None) -> list[Path]:
 
 def find_jaxgcrl_root(cfg: EnvConfig | None = None) -> Path | None:
     for root in candidate_jaxgcrl_roots(cfg):
-        if (root / "jaxgcrl" / "envs").is_dir():
+        if _has_jaxgcrl_layout(root) or _has_scaling_crl_layout(root):
             return root
     return None
 
@@ -136,14 +178,35 @@ def _load_env_module(root: Path, filename: str) -> ModuleType:
     key = (str(root), filename)
     if key in _MODULE_CACHE:
         return _MODULE_CACHE[key]
+    if _has_scaling_crl_layout(root) and not _has_jaxgcrl_layout(root):
+        module_path = "envs." + Path(filename).with_suffix("").as_posix().replace("/", ".")
+        root_str = str(root)
+        inserted = False
+        if root_str not in sys.path:
+            sys.path.insert(0, root_str)
+            inserted = True
+        try:
+            module = importlib.import_module(module_path)
+        except Exception as exc:
+            raise JaxGCRLError(f"Could not import scaling-crl env module {module_path!r} from {root}") from exc
+        finally:
+            if inserted:
+                try:
+                    sys.path.remove(root_str)
+                except ValueError:
+                    pass
+        if filename.startswith("manipulation/"):
+            _patch_manipulation_mjcf_loader("envs.manipulation", root)
+        _MODULE_CACHE[key] = module
+        return module
     if "/" in filename:
-        package_dir = root / "jaxgcrl" / "envs" / Path(filename).parent
+        package_dir = _envs_dir(root) / Path(filename).parent
         package_name = f"_ecgcrl_jaxgcrl_envs_{Path(filename).parent.as_posix().replace('/', '_')}_{abs(hash(str(root))) % 1_000_000}"
         if package_name not in sys.modules:
             package = ModuleType(package_name)
             package.__path__ = [str(package_dir)]  # type: ignore[attr-defined]
             sys.modules[package_name] = package
-        path = root / "jaxgcrl" / "envs" / filename
+        path = _envs_dir(root) / filename
         if not path.exists():
             raise JaxGCRLError(f"Missing JaxGCRL environment file: {path}")
         module_name = f"{package_name}.{Path(filename).stem}"
@@ -157,7 +220,7 @@ def _load_env_module(root: Path, filename: str) -> ModuleType:
             _patch_manipulation_mjcf_loader(package_name, root)
         _MODULE_CACHE[key] = module
         return module
-    path = root / "jaxgcrl" / "envs" / filename
+    path = _envs_dir(root) / filename
     if not path.exists():
         raise JaxGCRLError(f"Missing JaxGCRL environment file: {path}")
     module_name = f"_ecgcrl_jaxgcrl_{filename.replace('.', '_')}_{abs(hash(str(root))) % 1_000_000}"
@@ -182,7 +245,12 @@ def _patch_manipulation_mjcf_loader(package_name: str, root: Path) -> None:
 
     def load_compat(path, *args, **kwargs):
         path_obj = Path(path)
-        source = path_obj if path_obj.is_absolute() else (root / "jaxgcrl" / path_obj)
+        if path_obj.is_absolute():
+            source = path_obj
+        else:
+            source = env_runtime_cwd(root) / path_obj
+            if not source.exists():
+                source = root / path_obj
         if source.exists():
             text = source.read_text(encoding="utf-8")
             if "implicitfast" in text:
@@ -224,10 +292,11 @@ class JaxGCRLEnvAdapter:
         self._device = self._resolve_device(cfg.device)
         with self._device_context():
             if filename.startswith("manipulation/"):
-                with _temporary_cwd(self.root / "jaxgcrl"):
+                with _temporary_cwd(env_runtime_cwd(self.root)):
                     self._env = env_cls(**kwargs)
             else:
-                self._env = env_cls(**kwargs)
+                with _temporary_cwd(env_runtime_cwd(self.root)):
+                    self._env = env_cls(**kwargs)
         self.physics_backend = kwargs.get("backend")
         self.backend_name = "jaxgcrl"
         self._key = jax.random.PRNGKey(int(seed))
@@ -236,12 +305,16 @@ class JaxGCRLEnvAdapter:
         self.batch_t: np.ndarray | None = None
         self.t = 0
 
-        self.state_dim = int(getattr(self._env, "state_dim"))
-        self.goal_indices = np.asarray(jax.device_get(getattr(self._env, "goal_indices")), dtype=np.int32)
-        self.goal_dim = int(self.goal_indices.shape[0])
-        self.obs_dim = self.state_dim
-        self.action_dim = int(getattr(self._env, "action_size"))
         self.raw_obs_dim = int(getattr(self._env, "observation_size"))
+        self.action_dim = int(getattr(self._env, "action_size"))
+        if hasattr(self._env, "goal_indices"):
+            self.goal_indices = np.asarray(jax.device_get(getattr(self._env, "goal_indices")), dtype=np.int32)
+            self.goal_dim = int(self.goal_indices.shape[0])
+        else:
+            self.goal_dim = 2 if self.name in {"ant_u_maze", "ant_big_maze", "ant_hardest_maze"} else 0
+            self.goal_indices = _default_goal_indices(self.name, self.goal_dim)
+        self.state_dim = int(getattr(self._env, "state_dim", self.raw_obs_dim - self.goal_dim))
+        self.obs_dim = self.state_dim
         expected_raw = self.state_dim + self.goal_dim
         if self.raw_obs_dim != expected_raw:
             raise JaxGCRLError(

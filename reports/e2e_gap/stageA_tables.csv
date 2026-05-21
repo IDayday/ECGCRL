@@ -1,2 +1,0 @@
-env_name,method_name,steps,seed,final_success,best_success,auc_success,last_time_near_goal,high_score_failure_rate,ece,score_action_gap,abs_score_action_gap,policy_action_l2,support_distance,support_violation_rate,proxy_contact_frequency,object_goal_distance_improvement,wrong_direction_push_rate,notes
-arm_push_easy,CRL_default,64,0,0.25,0.5,0.375,0.015625,0.0,0.4800163507461548,-0.00011219456791877747,0.0011490322649478912,0.708366334438324,0.708366334438324,0.25,0.0,0.0010627967615922291,0.0,debug_only_not_stageA_evidence

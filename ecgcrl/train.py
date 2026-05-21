@@ -219,6 +219,7 @@ def make_diagnostics_dir(cfg: ExperimentConfig, out_dir: Path) -> Path | None:
         diag_dir = Path("outputs") / "e2e_gap" / run_id
     diag_dir.mkdir(parents=True, exist_ok=True)
     save_config(cfg, diag_dir / "run_config.yaml")
+    write_json(diag_dir / "run_config.json", dataclass_to_dict(cfg, drop_legacy_aliases=True))
     write_json(
         diag_dir / "args.json",
         {
@@ -227,6 +228,17 @@ def make_diagnostics_dir(cfg: ExperimentConfig, out_dir: Path) -> Path | None:
             "enable_e2e_diagnostics": True,
             "diag_interval": cfg.diagnostics.diag_interval,
             "diag_probe_enable": cfg.diagnostics.diag_probe_enable,
+            "diag_run_tag": cfg.diagnostics.diag_run_tag,
+        },
+    )
+    write_json(
+        diag_dir / "artifact_status.json",
+        {
+            "status": "initialized",
+            "env_name": cfg.env.name,
+            "method_name": cfg.train.method_name,
+            "seed": cfg.train.seed,
+            "diagnostics_enabled": True,
         },
     )
     return diag_dir
@@ -627,6 +639,7 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                         for bin_row in score_bin_rows
                     ]
                     append_csv_rows(diag_dir / "score_bins.csv", enriched_bins)
+                    append_csv_rows(diag_dir / "score_bins_fixed.csv", enriched_bins)
                     append_csv_rows(diag_dir / "diagnostics_score_bins.csv", enriched_bins)
                     append_csv_rows(
                         diag_dir / "score_quantile_bins.csv",
@@ -638,6 +651,31 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                             }
                             for bin_row in quantile_rows
                         ],
+                    )
+                    append_csv_rows(
+                        diag_dir / "score_bins_quantile.csv",
+                        [
+                            {
+                                "env_step": counted_env_steps,
+                                "source": "diagnostic_batch_future_success",
+                                **bin_row,
+                            }
+                            for bin_row in quantile_rows
+                        ],
+                    )
+                    jsonl_append(
+                        diag_dir / "support_metrics.jsonl",
+                        {
+                            "env_step": counted_env_steps,
+                            "update_step": agent.update_step,
+                            "score_replay_action_proxy": row.get("diag/score_replay_action_proxy", 0.0),
+                            "score_policy_action_proxy": row.get("diag/score_policy_action_proxy", 0.0),
+                            "score_action_proxy_gap": row.get("diag/score_action_proxy_gap", 0.0),
+                            "abs_score_action_proxy_gap": row.get("diag/abs_score_action_proxy_gap", 0.0),
+                            "policy_action_l2_to_replay_action": row.get("diag/policy_action_l2_to_replay_action", 0.0),
+                            "action_support_distance": row.get("diag/action_support_distance", 0.0),
+                            "support_violation_rate": row.get("diag/support_violation_rate", 0.0),
+                        },
                     )
                     write_json(diag_dir / "diagnostics_ece.json", {"env_step": counted_env_steps, **ece_payload})
                     write_json(diag_dir / "score_rank_metrics.json", {"env_step": counted_env_steps, **rank_metrics})
@@ -733,7 +771,15 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
                         [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_bins],
                     )
                     append_csv_rows(
+                        diag_dir / "score_bins_fixed.csv",
+                        [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_bins],
+                    )
+                    append_csv_rows(
                         diag_dir / "score_quantile_bins.csv",
+                        [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_quantile_bins],
+                    )
+                    append_csv_rows(
+                        diag_dir / "score_bins_quantile.csv",
                         [{"env_step": counted_env_steps, "source": "probe_rollout_success", **bin_row} for bin_row in probe_quantile_bins],
                     )
                     write_json(diag_dir / "probe_summary.json", {"env_step": counted_env_steps, **probe_summary})
@@ -820,6 +866,19 @@ def train(cfg: ExperimentConfig, config_path: str | None = None) -> Path:
     )
     summary_row = sanitize_row(summary_row)
     csv_append(summary_path, summary_row)
+    if diag_dir is not None:
+        write_json(
+            diag_dir / "artifact_status.json",
+            {
+                "status": "completed",
+                "env_name": cfg.env.name,
+                "method_name": cfg.train.method_name,
+                "seed": cfg.train.seed,
+                "completed_env_steps": summary_row.get("completed_env_steps", 0),
+                "diagnostics_enabled": True,
+                "probe_enabled": cfg.diagnostics.diag_probe_enable,
+            },
+        )
     return out_dir
 
 
@@ -830,6 +889,7 @@ def main() -> None:
     parser.add_argument("--enable_e2e_diagnostics", action="store_true", help="Enable diagnostic-only E2E gap logging.")
     parser.add_argument("--diag_interval", type=int, default=None)
     parser.add_argument("--diag_num_score_bins", type=int, default=None)
+    parser.add_argument("--diag_quantile_bins", action="store_true")
     parser.add_argument("--diag_support_mode", choices=["batch_l2", "batch_knn", "none"], default=None)
     parser.add_argument("--diag_knn_k", type=int, default=None)
     parser.add_argument("--diag_probe_enable", action="store_true")
@@ -845,6 +905,7 @@ def main() -> None:
     parser.add_argument("--diag_topology_enable", action="store_true")
     parser.add_argument("--diag_topology_candidate_count", type=int, default=None)
     parser.add_argument("--diag_output_dir", type=str, default=None)
+    parser.add_argument("--diag_run_tag", type=str, default=None)
     args = parser.parse_args()
     overrides = parse_overrides(args.set)
     cfg = load_config(args.config, overrides=overrides)
@@ -854,6 +915,8 @@ def main() -> None:
         cfg.diagnostics.diag_interval = int(args.diag_interval)
     if args.diag_num_score_bins is not None:
         cfg.diagnostics.diag_num_score_bins = int(args.diag_num_score_bins)
+    if args.diag_quantile_bins:
+        cfg.diagnostics.diag_quantile_bins = True
     if args.diag_support_mode is not None:
         cfg.diagnostics.diag_support_mode = args.diag_support_mode
     if args.diag_knn_k is not None:
@@ -884,6 +947,8 @@ def main() -> None:
         cfg.diagnostics.diag_topology_candidate_count = int(args.diag_topology_candidate_count)
     if args.diag_output_dir is not None:
         cfg.diagnostics.diag_output_dir = args.diag_output_dir
+    if args.diag_run_tag is not None:
+        cfg.diagnostics.diag_run_tag = args.diag_run_tag
     train(cfg, config_path=args.config)
 
 

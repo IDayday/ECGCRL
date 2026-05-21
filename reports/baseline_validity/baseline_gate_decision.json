@@ -1,0 +1,31 @@
+{
+  "baseline_identity_known": true,
+  "metric_mapping_resolved": true,
+  "official_performance_known": false,
+  "config_gap_acceptable": false,
+  "training_scale_sufficient": false,
+  "baseline_reproduction_passed": true,
+  "baseline_validity_gate_passed": false,
+  "completed_reproduction_level": "L1_reduced_official_jaxgcrl_crl_1m_seeds_0_1_2",
+  "reason_gate_not_passed": [
+    "official arm_push_easy public performance number is not known",
+    "1M steps is still shorter than official-like 10M/50M and far shorter than Scaled CRL 100M",
+    "current official JaxGCRL architecture is not Scaled CRL D16/D64 residual/LN/Swish",
+    "no diagnostics-on/off side-effect comparison has been run"
+  ],
+  "allowed_claims": [
+    "diagnostics pipeline runs",
+    "early reduced-protocol signal observed",
+    "baseline validity not yet established",
+    "need official-like / SOTA-like reproduction",
+    "official JaxGCRL CRL 1M seeds 0,1,2 completed as reduced reproduction"
+  ],
+  "forbidden_claims": [
+    "coverage/frontier is the dominant blocker",
+    "actor extraction is not the main problem",
+    "arm_push_easy is not solved by baseline",
+    "object-static evidence is a true SOTA failure",
+    "new frontier method is required",
+    "our method improves over baseline"
+  ]
+}

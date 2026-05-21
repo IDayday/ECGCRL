@@ -161,6 +161,7 @@ class DiagnosticsConfig:
     enable_e2e_diagnostics: bool = False
     diag_interval: int = 5_000
     diag_num_score_bins: int = 10
+    diag_quantile_bins: bool = True
     diag_support_mode: str = "none"  # batch_l2 | batch_knn | none
     diag_knn_k: int = 5
     diag_support_violation_threshold: float = 1.0
@@ -177,6 +178,7 @@ class DiagnosticsConfig:
     diag_topology_enable: bool = False
     diag_topology_candidate_count: int = 128
     diag_output_dir: str = ""
+    diag_run_tag: str = ""
 
 
 @dataclass

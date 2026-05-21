@@ -1,0 +1,22 @@
+{
+  "root": "outputs/baseline_validity/reproduction",
+  "num_metric_rows": 560,
+  "num_summary_rows": 64,
+  "num_group_summary_rows": 16,
+  "runs_seen": [
+    "official_crl_10m_seed0",
+    "official_crl_1m_seed0",
+    "official_crl_1m_seed1",
+    "official_crl_1m_seed2"
+  ],
+  "skipped_archived_runs": [
+    "official_crl_1m_seed0_failed_dist_metric",
+    "official_crl_1m_seed0_failed_return_params",
+    "official_crl_1m_seed0_interrupted_render"
+  ],
+  "near_goal_metric": "eval/episode_success",
+  "notes": [
+    "eval/episode_success is treated as near-goal time proxy for JaxGCRL/Brax accumulated success metrics.",
+    "No public comparison is allowed unless the run scale and metric mapping pass the gate."
+  ]
+}
